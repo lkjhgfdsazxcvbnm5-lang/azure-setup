@@ -37,6 +37,14 @@ param environmentName string
 @description('Tags applied to the container registry.')
 param tags object
 
+@description('ACR SKU name (Basic, Standard, or Premium).')
+@allowed([
+  'Basic'
+  'Standard'
+  'Premium'
+])
+param skuName string = 'Standard'
+
 @description('Enable admin user so Docker can push using registry username/password.')
 param adminUserEnabled bool = true
 
@@ -58,7 +66,7 @@ resource acr 'Microsoft.ContainerRegistry/registries@2025-04-01' = {
   location: location
   tags: tags
   sku: {
-    name: 'Standard'
+    name: skuName
   }
   properties: {
     // 開発PCからユーザー名・パスワードで docker login できるように有効化

@@ -4,6 +4,7 @@
 // @summary 1 回のデプロイ操作で「Resource Group（箱）」を作成し、その中に
 //          Svelte (Static Web Apps) + Apache/PHP/Laravel (Container Apps) の
 //          本番閉域アーキテクチャ一式を依存関係順に自動構築する。
+//          全リソースのプラン（SKU・スペック）は infra/main.bicepparam から変更可能。
 //
 // @see Azure Application Gateway（入口・パスベースルーティング）:
 //      https://learn.microsoft.com/ja-jp/azure/application-gateway/url-route-overview
@@ -32,7 +33,7 @@
 targetScope = 'subscription'
 
 // -----------------------------------------------------------------------------
-// パラメータ定義（具体的な値は infra/main.bicepparam から渡される）
+// 基本パラメータ定義（具体的な値は infra/main.bicepparam から渡される）
 // -----------------------------------------------------------------------------
 @description('Azure region for the resource group and regional resources.')
 param location string = 'japaneast'
@@ -61,6 +62,119 @@ param containerAppPaths array = [
   '/app/*'
 ]
 
+// -----------------------------------------------------------------------------
+// 各リソースのプラン（SKU・スペック）パラメータ
+// -----------------------------------------------------------------------------
+@description('Log Analytics retention period in days (30-730).')
+param logRetentionInDays int = 90
+
+@description('Storage account SKU name.')
+@allowed([
+  'Standard_LRS'
+  'Standard_ZRS'
+  'Standard_GRS'
+])
+param storageSkuName string = 'Standard_ZRS'
+
+@description('Azure Container Registry SKU name.')
+@allowed([
+  'Basic'
+  'Standard'
+  'Premium'
+])
+param acrSkuName string = 'Standard'
+
+@description('Static Web Apps SKU name (Standard is required for Private Endpoint).')
+@allowed([
+  'Free'
+  'Standard'
+])
+param staticWebAppSkuName string = 'Standard'
+
+@description('PostgreSQL compute SKU name (e.g. Standard_D2ds_v4 or Standard_B1ms).')
+param postgresSkuName string = 'Standard_D2ds_v4'
+
+@description('PostgreSQL SKU tier.')
+@allowed([
+  'Burstable'
+  'GeneralPurpose'
+  'MemoryOptimized'
+])
+param postgresSkuTier string = 'GeneralPurpose'
+
+@description('PostgreSQL storage size in GB.')
+param postgresStorageSizeGB int = 64
+
+@description('PostgreSQL backup retention period in days (7-35).')
+@minValue(7)
+@maxValue(35)
+param postgresBackupRetentionDays int = 14
+
+@description('PostgreSQL high availability mode.')
+@allowed([
+  'Disabled'
+  'ZoneRedundant'
+  'SameZone'
+])
+param postgresHighAvailabilityMode string = 'ZoneRedundant'
+
+@description('Redis SKU name.')
+@allowed([
+  'Basic'
+  'Standard'
+  'Premium'
+])
+param redisSkuName string = 'Standard'
+
+@description('Redis SKU family (C for Basic/Standard, P for Premium).')
+@allowed([
+  'C'
+  'P'
+])
+param redisSkuFamily string = 'C'
+
+@description('Redis SKU capacity (0-6 for C family, 1-5 for P family).')
+@minValue(0)
+@maxValue(6)
+param redisSkuCapacity int = 1
+
+@description('Enable zone redundancy for the Container Apps environment.')
+param containerAppZoneRedundant bool = true
+
+@description('CPU cores per Container App replica (e.g. "0.25", "0.5", "1.0").')
+param containerAppCpu string = '0.5'
+
+@description('Memory per Container App replica (e.g. "0.5Gi", "1Gi", "2Gi").')
+param containerAppMemory string = '1Gi'
+
+@description('Minimum Container App replicas.')
+@minValue(0)
+param containerAppMinReplicas int = 1
+
+@description('Maximum Container App replicas.')
+@minValue(1)
+param containerAppMaxReplicas int = 5
+
+@description('Application Gateway SKU name (WAF_v2 or Standard_v2).')
+@allowed([
+  'Standard_v2'
+  'WAF_v2'
+])
+param appGatewaySkuName string = 'WAF_v2'
+
+@description('Application Gateway minimum autoscale capacity.')
+@minValue(0)
+@maxValue(10)
+param appGatewayMinCapacity int = 1
+
+@description('Application Gateway maximum autoscale capacity.')
+@minValue(2)
+@maxValue(125)
+param appGatewayMaxCapacity int = 5
+
+// -----------------------------------------------------------------------------
+// データベース認証情報パラメータ
+// -----------------------------------------------------------------------------
 @description('PostgreSQL administrator login name.')
 param postgresAdminLogin string = 'pgadmin'
 
@@ -113,6 +227,7 @@ module logAnalytics 'modules/log-analytics.bicep' = {
     location: location
     namePrefix: namePrefix
     environmentName: environmentName
+    retentionInDays: logRetentionInDays
     tags: tags
   }
 }
@@ -142,6 +257,7 @@ module storage 'modules/storage.bicep' = {
   params: {
     location: location
     namePrefix: namePrefix
+    skuName: storageSkuName
     tags: tags
     managedIdentityPrincipalId: identity.outputs.principalId
   }
@@ -176,6 +292,7 @@ module acr 'modules/acr.bicep' = {
     location: location
     namePrefix: namePrefix
     environmentName: environmentName
+    skuName: acrSkuName
     tags: tags
     managedIdentityPrincipalId: identity.outputs.principalId
   }
@@ -190,6 +307,7 @@ module staticWebApp 'modules/static-web-app.bicep' = {
     location: staticWebAppLocation
     namePrefix: namePrefix
     environmentName: environmentName
+    skuName: staticWebAppSkuName
     tags: tags
   }
 }
@@ -217,7 +335,7 @@ module staticWebAppPrivateEndpoint 'modules/private-endpoint.bicep' = {
 // Step 4: データベース & キャッシュ（すべて VNet 内に完全閉域化）
 // =============================================================================
 
-// 4-1. PostgreSQL Flexible Server（snet-db サブネットへ直接委任・ゾーン冗長 HA）
+// 4-1. PostgreSQL Flexible Server（snet-db サブネットへ直接委任）
 //      @see infra/modules/postgresql.bicep
 module postgresql 'modules/postgresql.bicep' = {
   name: 'psql-${namePrefix}-${environmentName}'
@@ -231,10 +349,15 @@ module postgresql 'modules/postgresql.bicep' = {
     postgresSubnetId: network.outputs.postgresSubnetId
     administratorLogin: postgresAdminLogin
     administratorPassword: postgresAdminPassword
+    skuName: postgresSkuName
+    skuTier: postgresSkuTier
+    storageSizeGB: postgresStorageSizeGB
+    backupRetentionDays: postgresBackupRetentionDays
+    highAvailabilityMode: postgresHighAvailabilityMode
   }
 }
 
-// 4-2. Azure Cache for Redis（Standard C1・TLS 1.2・パブリックアクセス遮断）
+// 4-2. Azure Cache for Redis（TLS 1.2・パブリックアクセス遮断）
 //      @see infra/modules/redis.bicep
 module redis 'modules/redis.bicep' = {
   name: 'redis-${namePrefix}-${environmentName}'
@@ -243,6 +366,9 @@ module redis 'modules/redis.bicep' = {
     location: location
     namePrefix: namePrefix
     environmentName: environmentName
+    skuName: redisSkuName
+    skuFamily: redisSkuFamily
+    skuCapacity: redisSkuCapacity
     tags: tags
   }
 }
@@ -307,7 +433,7 @@ module keyVaultPrivateEndpoint 'modules/private-endpoint.bicep' = {
 }
 
 // =============================================================================
-// Step 6: アプリ実行基盤（Container Apps）& 入口（Application Gateway WAF_v2）
+// Step 6: アプリ実行基盤（Container Apps）& 入口（Application Gateway）
 // =============================================================================
 
 // 6-1. Container Apps（Key Vault 参照・ACR 連携・Laravel 環境変数を自動注入）
@@ -325,6 +451,11 @@ module containerApps 'modules/container-apps.bicep' = {
     managedIdentityId: identity.outputs.id
     managedIdentityClientId: identity.outputs.clientId
     acrLoginServer: acr.outputs.loginServer
+    zoneRedundant: containerAppZoneRedundant
+    cpu: containerAppCpu
+    memory: containerAppMemory
+    minReplicas: containerAppMinReplicas
+    maxReplicas: containerAppMaxReplicas
     postgresHost: postgresql.outputs.fqdn
     postgresDatabase: postgresql.outputs.databaseName
     postgresAdminLogin: postgresAdminLogin
@@ -345,7 +476,7 @@ module containerApps 'modules/container-apps.bicep' = {
   ]
 }
 
-// 6-2. Application Gateway WAF_v2（外部アクセスを受け、/* → Svelte、containerAppPaths → Laravel へ振り分け）
+// 6-2. Application Gateway（外部アクセスを受け、/* → Svelte、containerAppPaths → Laravel へ振り分け）
 //      @see infra/modules/app-gateway.bicep
 module appGateway 'modules/app-gateway.bicep' = {
   name: 'agw-${namePrefix}-${environmentName}'
@@ -359,6 +490,9 @@ module appGateway 'modules/app-gateway.bicep' = {
     backendFqdn: containerApps.outputs.fqdn
     staticWebAppFqdn: staticWebApp.outputs.defaultHostname
     containerAppPaths: containerAppPaths
+    skuName: appGatewaySkuName
+    minCapacity: appGatewayMinCapacity
+    maxCapacity: appGatewayMaxCapacity
     logAnalyticsWorkspaceId: logAnalytics.outputs.id
   }
   // Static Web Apps の Private Endpoint（名前解決含む）の準備が終わってから AppGW を作成する

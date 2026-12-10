@@ -63,6 +63,23 @@ param acrLoginServer string
 // ※ Container Apps は linux/amd64（x86_64）イメージが必須（ARM64 環境でビルドする場合は --platform linux/amd64）
 param containerImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
+@description('Enable zone redundancy for the Container Apps environment.')
+param zoneRedundant bool = true
+
+@description('CPU cores allocated per container replica (e.g. "0.25", "0.5", "1.0").')
+param cpu string = '0.5'
+
+@description('Memory allocated per container replica (e.g. "0.5Gi", "1Gi", "2Gi").')
+param memory string = '1Gi'
+
+@description('Minimum number of replicas (0 allows scale-to-zero for dev, 1+ avoids cold starts).')
+@minValue(0)
+param minReplicas int = 1
+
+@description('Maximum number of replicas for autoscaling.')
+@minValue(1)
+param maxReplicas int = 5
+
 @description('PostgreSQL server FQDN passed as environment config.')
 param postgresHost string
 
@@ -111,7 +128,7 @@ resource managedEnvironment 'Microsoft.App/managedEnvironments@2025-01-01' = {
   tags: tags
   properties: {
     // 複数可用性ゾーンへ分散配置（前提: snet-aca サブネットが /23 以上であること）
-    zoneRedundant: true
+    zoneRedundant: zoneRedundant
     appLogsConfiguration: {
       // コンテナの stdout / stderr をすべて Log Analytics（ContainerAppConsoleLogs_CL）へ自動収集
       destination: 'log-analytics'
@@ -188,9 +205,9 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
           name: 'app'
           image: containerImage
           resources: {
-            // 1 レプリカあたりの CPU / メモリ（Laravel + Apache の本番最小目安）
-            cpu: json('0.5')
-            memory: '1Gi'
+            // 1 レプリカあたりの CPU / メモリ（本番目安: 0.5 / 1Gi、検証最小: 0.25 / 0.5Gi）
+            cpu: json(cpu)
+            memory: memory
           }
           // Laravel の .env と同じ変数名で自動注入
           // 秘密値は value ではなく secretRef で上記 secrets を参照する
@@ -271,10 +288,10 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
           ]
         }
       ]
-      // オートスケール設定：常時 1 台待機（コールドスタート防止）、負荷に応じて最大 5 台まで自動拡張
+      // オートスケール設定（本番目安: min 1 / max 5、検証最安: min 0 / max 2）
       scale: {
-        minReplicas: 1
-        maxReplicas: 5
+        minReplicas: minReplicas
+        maxReplicas: maxReplicas
       }
     }
   }

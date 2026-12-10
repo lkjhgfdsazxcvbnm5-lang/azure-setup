@@ -55,10 +55,28 @@ param containerAppPaths array = [
   '/app/*'
 ]
 
+@description('Application Gateway SKU name (WAF_v2 for prod, Standard_v2 for lower cost without WAF).')
+@allowed([
+  'Standard_v2'
+  'WAF_v2'
+])
+param skuName string = 'WAF_v2'
+
+@description('Minimum autoscale capacity (0-10; 1+ avoids cold start in prod).')
+@minValue(0)
+@maxValue(10)
+param minCapacity int = 1
+
+@description('Maximum autoscale capacity (2-125).')
+@minValue(2)
+@maxValue(125)
+param maxCapacity int = 5
+
 @description('Log Analytics workspace ID for diagnostic logs.')
 param logAnalyticsWorkspaceId string
 
 var appGwName = 'agw-${namePrefix}-${environmentName}'
+var isWafEnabled = skuName == 'WAF_v2'
 
 // -----------------------------------------------------------------------------
 // 1. パブリック IP アドレス（静的・Standard・ゾーン冗長）
@@ -86,7 +104,7 @@ resource publicIp 'Microsoft.Network/publicIPAddresses@2026-03-01' = {
 //    @see https://learn.microsoft.com/ja-jp/azure/web-application-firewall/ag/policy-overview
 //    OWASP Core Rule Set 3.2 を有効化し、攻撃通信を Prevention モードで自動遮断する
 // -----------------------------------------------------------------------------
-resource wafPolicy 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies@2026-03-01' = {
+resource wafPolicy 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies@2026-03-01' = if (isWafEnabled) {
   name: 'waf-${namePrefix}-${environmentName}'
   location: location
   tags: tags
@@ -128,18 +146,18 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
   ]
   properties: {
     sku: {
-      name: 'WAF_v2'
-      tier: 'WAF_v2'
+      name: skuName
+      tier: skuName
     }
-    // 本番向けオートスケール（最小 1 インスタンス常駐、負荷に応じて最大 5 まで自動拡張）
+    // 本番向けオートスケール（最小 minCapacity 常駐、負荷に応じて maxCapacity まで自動拡張）
     autoscaleConfiguration: {
-      minCapacity: 1
-      maxCapacity: 5
+      minCapacity: minCapacity
+      maxCapacity: maxCapacity
     }
-    // 上記 WAF ポリシーをゲートウェイ全体へグローバル適用
-    firewallPolicy: {
+    // WAF_v2 選択時のみ WAF ポリシーをゲートウェイ全体へグローバル適用
+    firewallPolicy: isWafEnabled ? {
       id: wafPolicy.id
-    }
+    } : null
     // Application Gateway を配置する専用サブネット（snet-appgw）
     gatewayIPConfigurations: [
       {

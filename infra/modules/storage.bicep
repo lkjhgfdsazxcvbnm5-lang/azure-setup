@@ -35,7 +35,12 @@ param tags object
 // Laravel 側の AZURE_STORAGE_CONTAINER 環境変数と自動で一致させる
 param containerName string = 'uploads'
 
-@description('Storage account SKU name.')
+@description('Storage account SKU name (Standard_ZRS for prod, Standard_LRS for dev).')
+@allowed([
+  'Standard_LRS'
+  'Standard_ZRS'
+  'Standard_GRS'
+])
 param skuName string = 'Standard_ZRS'
 
 @description('Principal ID granted Storage Blob Data Contributor role.')

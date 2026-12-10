@@ -31,6 +31,26 @@ param namePrefix string
 @description('Deployment environment name.')
 param environmentName string
 
+@description('Redis SKU name (Basic, Standard, or Premium).')
+@allowed([
+  'Basic'
+  'Standard'
+  'Premium'
+])
+param skuName string = 'Standard'
+
+@description('Redis SKU family (C for Basic/Standard, P for Premium).')
+@allowed([
+  'C'
+  'P'
+])
+param skuFamily string = 'C'
+
+@description('Redis SKU capacity (0-6 for C family, 1-5 for P family).')
+@minValue(0)
+@maxValue(6)
+param skuCapacity int = 1
+
 @description('Tags applied to Azure Cache for Redis.')
 param tags object
 
@@ -47,10 +67,11 @@ resource redis 'Microsoft.Cache/redis@2024-11-01' = {
   tags: tags
   properties: {
     sku: {
-      // Standard C1（1 GB・2 ノードレプリケーション）
-      name: 'Standard'
-      family: 'C'
-      capacity: 1
+      // デフォルトは Standard C1（1 GB・2 ノードレプリケーション）
+      // 検証時は Basic / C / 0（250 MB・最安）に変更可能
+      name: skuName
+      family: skuFamily
+      capacity: skuCapacity
     }
     // 非 SSL（6379）を無効化し、TLS 1.2 以上（6380）での接続を強制
     // → Laravel 側では REDIS_PORT=6380, REDIS_SCHEME=tls で接続する

@@ -51,6 +51,33 @@ param administratorPassword string
 @description('Initial application database name.')
 param databaseName string = 'appdb'
 
+@description('PostgreSQL compute SKU name (e.g. Standard_D2ds_v4 for prod, Standard_B1ms for dev).')
+param skuName string = 'Standard_D2ds_v4'
+
+@description('PostgreSQL SKU tier.')
+@allowed([
+  'Burstable'
+  'GeneralPurpose'
+  'MemoryOptimized'
+])
+param skuTier string = 'GeneralPurpose'
+
+@description('PostgreSQL storage size in GB.')
+param storageSizeGB int = 64
+
+@description('Backup retention period in days (7-35).')
+@minValue(7)
+@maxValue(35)
+param backupRetentionDays int = 14
+
+@description('High availability mode (ZoneRedundant for prod, Disabled for dev/Burstable).')
+@allowed([
+  'Disabled'
+  'ZoneRedundant'
+  'SameZone'
+])
+param highAvailabilityMode string = 'ZoneRedundant'
+
 // サーバー名は Azure 全体でグローバル一意（3〜63 文字・英小文字/数字/ハイフン）
 var serverName = take('psql-${namePrefix}-${environmentName}-${uniqueString(resourceGroup().id)}', 63)
 
@@ -91,27 +118,27 @@ resource postgresServer 'Microsoft.DBforPostgreSQL/flexibleServers@2025-08-01' =
   location: location
   tags: tags
   sku: {
-    // 本番向け GeneralPurpose（2 vCPU / 8 GB RAM・ゾーン冗長 HA 対応）
-    name: 'Standard_D2ds_v4'
-    tier: 'GeneralPurpose'
+    // 本番向け: Standard_D2ds_v4 / GeneralPurpose、検証向け: Standard_B1ms / Burstable
+    name: skuName
+    tier: skuTier
   }
   properties: {
     version: '16'
     administratorLogin: administratorLogin
     administratorLoginPassword: administratorPassword
     storage: {
-      storageSizeGB: 64
+      storageSizeGB: storageSizeGB
       // 容量逼迫による DB 停止を防ぐため自動拡張を有効化
       autoGrow: 'Enabled'
     }
     backup: {
-      // 過去 14 日間の任意の秒単位時点へ復元可能（Point-in-Time Restore）
-      backupRetentionDays: 14
+      // 過去 N 日間の任意の秒単位時点へ復元可能（Point-in-Time Restore）
+      backupRetentionDays: backupRetentionDays
       geoRedundantBackup: 'Disabled'
     }
     highAvailability: {
-      // 別ゾーンに同期スタンバイサーバーを自動配置し、障害時は自動フェイルオーバー
-      mode: 'ZoneRedundant'
+      // ZoneRedundant = 別ゾーンに同期スタンバイ配置（Burstable の場合は Disabled を指定）
+      mode: highAvailabilityMode
     }
     network: {
       // snet-db へ直接配置（パブリックアクセスは自動的に無効化される）

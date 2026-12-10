@@ -32,6 +32,13 @@ param namePrefix string
 @description('Deployment environment name.')
 param environmentName string
 
+@description('Static Web Apps SKU name (Standard is required for Private Endpoint).')
+@allowed([
+  'Free'
+  'Standard'
+])
+param skuName string = 'Standard'
+
 @description('Tags applied to the Static Web App.')
 param tags object
 
@@ -45,8 +52,8 @@ resource staticWebApp 'Microsoft.Web/staticSites@2025-03-01' = {
   tags: tags
   sku: {
     // 本番向けの Standard プラン（Private Endpoint・SLA・カスタムドメイン対応）
-    name: 'Standard'
-    tier: 'Standard'
+    name: skuName
+    tier: skuName
   }
   properties: {
     // インターネットからの直接アクセスを完全遮断（AppGW → Private Endpoint 経由のみ許可）
