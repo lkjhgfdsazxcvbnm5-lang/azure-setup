@@ -1,7 +1,10 @@
 targetScope = 'subscription'
 
-@description('Azure region for the resource group and resources.')
+@description('Azure region for the resource group and regional resources.')
 param location string = 'japaneast'
+
+@description('Azure region for Static Web Apps (japaneast is not supported).')
+param staticWebAppLocation string = 'eastasia'
 
 @description('Deployment environment name.')
 @allowed([
@@ -16,6 +19,13 @@ param environmentName string = 'dev'
 @maxLength(8)
 param namePrefix string = 'azsetup'
 
+@description('PostgreSQL administrator login name.')
+param postgresAdminLogin string = 'pgadmin'
+
+@description('PostgreSQL administrator password.')
+@secure()
+param postgresAdminPassword string
+
 var tags = {
   project: 'azure-setup'
   env: environmentName
@@ -28,6 +38,28 @@ resource rg 'Microsoft.Resources/resourceGroups@2025-04-01' = {
   tags: tags
 }
 
+module logAnalytics 'modules/log-analytics.bicep' = {
+  name: 'log-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    namePrefix: namePrefix
+    environmentName: environmentName
+    tags: tags
+  }
+}
+
+module network 'modules/network.bicep' = {
+  name: 'network-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    namePrefix: namePrefix
+    environmentName: environmentName
+    tags: tags
+  }
+}
+
 module storage 'modules/storage.bicep' = {
   name: 'storage-${namePrefix}-${environmentName}'
   scope: rg
@@ -38,5 +70,77 @@ module storage 'modules/storage.bicep' = {
   }
 }
 
+module staticWebApp 'modules/static-web-app.bicep' = {
+  name: 'stapp-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: staticWebAppLocation
+    namePrefix: namePrefix
+    environmentName: environmentName
+    tags: tags
+  }
+}
+
+module postgresql 'modules/postgresql.bicep' = {
+  name: 'psql-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    namePrefix: namePrefix
+    environmentName: environmentName
+    tags: tags
+    vnetId: network.outputs.vnetId
+    postgresSubnetId: network.outputs.postgresSubnetId
+    administratorLogin: postgresAdminLogin
+    administratorPassword: postgresAdminPassword
+  }
+}
+
+module redis 'modules/redis.bicep' = {
+  name: 'redis-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    namePrefix: namePrefix
+    environmentName: environmentName
+    tags: tags
+  }
+}
+
+module containerApps 'modules/container-apps.bicep' = {
+  name: 'aca-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    namePrefix: namePrefix
+    environmentName: environmentName
+    tags: tags
+    infrastructureSubnetId: network.outputs.containerAppsSubnetId
+    logAnalyticsWorkspaceName: logAnalytics.outputs.name
+    postgresHost: postgresql.outputs.fqdn
+    redisHost: redis.outputs.hostName
+    blobEndpoint: storage.outputs.blobEndpoint
+  }
+}
+
+module appGateway 'modules/app-gateway.bicep' = {
+  name: 'agw-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    namePrefix: namePrefix
+    environmentName: environmentName
+    tags: tags
+    appGatewaySubnetId: network.outputs.appGatewaySubnetId
+    backendFqdn: containerApps.outputs.fqdn
+  }
+}
+
 output resourceGroupName string = rg.name
+output logAnalyticsWorkspaceName string = logAnalytics.outputs.name
 output storageAccountName string = storage.outputs.name
+output staticWebAppHostname string = staticWebApp.outputs.defaultHostname
+output postgresFqdn string = postgresql.outputs.fqdn
+output redisHostName string = redis.outputs.hostName
+output containerAppFqdn string = containerApps.outputs.fqdn
+output appGatewayPublicIp string = appGateway.outputs.publicIpAddress

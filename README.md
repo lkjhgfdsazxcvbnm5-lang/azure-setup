@@ -57,6 +57,13 @@ bash scripts/destroy.sh azsetup stg
 │   ├── main.bicep
 │   ├── main.bicepparam
 │   └── modules/
+│       ├── app-gateway.bicep
+│       ├── container-apps.bicep
+│       ├── log-analytics.bicep
+│       ├── network.bicep
+│       ├── postgresql.bicep
+│       ├── redis.bicep
+│       ├── static-web-app.bicep
 │       └── storage.bicep
 ├── scripts/
 │   ├── deploy.sh

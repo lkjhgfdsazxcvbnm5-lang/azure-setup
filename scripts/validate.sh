@@ -11,6 +11,7 @@ echo "[2/3] Building infra/main.bicep..."
 bicep build infra/main.bicep --stdout > /dev/null
 
 echo "[3/3] Building infra/main.bicepparam..."
-bicep build-params infra/main.bicepparam --stdout > /dev/null
+POSTGRES_ADMIN_PASSWORD="${POSTGRES_ADMIN_PASSWORD:-dummy-validate-password}" \
+  bicep build-params infra/main.bicepparam --stdout > /dev/null
 
 echo "Validation succeeded."
