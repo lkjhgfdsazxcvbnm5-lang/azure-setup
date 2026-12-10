@@ -1,0 +1,25 @@
+{
+  "folders": [
+    {
+      "path": "."
+    }
+  ],
+  "settings": {
+    "editor.formatOnSave": true,
+    "files.trimTrailingWhitespace": true,
+    "files.insertFinalNewline": true,
+    "[bicep]": {
+      "editor.defaultFormatter": "ms-azuretools.vscode-bicep"
+    }
+  },
+  "extensions": {
+    "recommendations": [
+      "ms-azuretools.vscode-bicep",
+      "ms-vscode.azurecli",
+      "ms-azuretools.vscode-azureresourcegroups",
+      "github.vscode-github-actions",
+      "editorconfig.editorconfig",
+      "redhat.vscode-yaml"
+    ]
+  }
+}

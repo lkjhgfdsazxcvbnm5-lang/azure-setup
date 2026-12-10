@@ -1,0 +1,15 @@
+# Azure CLI / local state
+.azure/
+
+# Local parameter overrides & secrets
+*.parameters.local.json
+*.local.bicepparam
+.env
+.env.*
+
+# Compiled ARM JSON artifacts (bicepconfig.json lives at repo root)
+infra/**/*.json
+
+# OS / Editor / Dependencies
+.DS_Store
+node_modules/

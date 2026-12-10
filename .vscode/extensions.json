@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "ms-azuretools.vscode-bicep",
+    "ms-vscode.azurecli",
+    "ms-azuretools.vscode-azureresourcegroups",
+    "github.vscode-github-actions",
+    "editorconfig.editorconfig",
+    "redhat.vscode-yaml"
+  ]
+}
