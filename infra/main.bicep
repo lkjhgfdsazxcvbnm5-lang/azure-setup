@@ -70,6 +70,17 @@ module storage 'modules/storage.bicep' = {
   }
 }
 
+module acr 'modules/acr.bicep' = {
+  name: 'acr-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    namePrefix: namePrefix
+    environmentName: environmentName
+    tags: tags
+  }
+}
+
 module staticWebApp 'modules/static-web-app.bicep' = {
   name: 'stapp-${namePrefix}-${environmentName}'
   scope: rg
@@ -118,8 +129,12 @@ module containerApps 'modules/container-apps.bicep' = {
     infrastructureSubnetId: network.outputs.containerAppsSubnetId
     logAnalyticsWorkspaceName: logAnalytics.outputs.name
     postgresHost: postgresql.outputs.fqdn
+    postgresDatabase: postgresql.outputs.databaseName
     redisHost: redis.outputs.hostName
+    redisPort: redis.outputs.sslPort
+    storageAccountName: storage.outputs.name
     blobEndpoint: storage.outputs.blobEndpoint
+    blobContainerName: storage.outputs.containerName
   }
 }
 
@@ -138,9 +153,19 @@ module appGateway 'modules/app-gateway.bicep' = {
 
 output resourceGroupName string = rg.name
 output logAnalyticsWorkspaceName string = logAnalytics.outputs.name
+output acrName string = acr.outputs.name
+output acrLoginServer string = acr.outputs.loginServer
 output storageAccountName string = storage.outputs.name
+output storageBlobEndpoint string = storage.outputs.blobEndpoint
+output storageContainerName string = storage.outputs.containerName
+output staticWebAppName string = staticWebApp.outputs.name
 output staticWebAppHostname string = staticWebApp.outputs.defaultHostname
+output postgresServerName string = postgresql.outputs.name
 output postgresFqdn string = postgresql.outputs.fqdn
+output postgresDatabaseName string = postgresql.outputs.databaseName
+output redisName string = redis.outputs.name
 output redisHostName string = redis.outputs.hostName
+output redisSslPort int = redis.outputs.sslPort
+output containerAppName string = containerApps.outputs.appName
 output containerAppFqdn string = containerApps.outputs.fqdn
 output appGatewayPublicIp string = appGateway.outputs.publicIpAddress

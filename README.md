@@ -57,6 +57,7 @@ bash scripts/destroy.sh azsetup stg
 │   ├── main.bicep
 │   ├── main.bicepparam
 │   └── modules/
+│       ├── acr.bicep
 │       ├── app-gateway.bicep
 │       ├── container-apps.bicep
 │       ├── log-analytics.bicep
@@ -68,6 +69,7 @@ bash scripts/destroy.sh azsetup stg
 ├── scripts/
 │   ├── deploy.sh
 │   ├── destroy.sh
+│   ├── show-outputs.sh
 │   ├── validate.sh
 │   └── whatif.sh
 ├── .editorconfig

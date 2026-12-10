@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+NAME_PREFIX="${1:-azsetup}"
+ENV_NAME="${2:-dev}"
+RG_NAME="rg-${NAME_PREFIX}-${ENV_NAME}"
+
+echo "=== Resource Group: ${RG_NAME} ==="
+
+LATEST_DEPLOYMENT="$(az deployment sub list \
+  --query "sort_by([?starts_with(name, 'azure-setup-') && properties.provisioningState=='Succeeded'], &properties.timestamp)[-1].name" \
+  -o tsv 2>/dev/null || true)"
+
+if [[ -n "$LATEST_DEPLOYMENT" ]]; then
+  echo "--- Bicep Deployment Outputs (${LATEST_DEPLOYMENT}) ---"
+  az deployment sub show \
+    --name "$LATEST_DEPLOYMENT" \
+    --query "properties.outputs" \
+    -o table
+else
+  echo "(No succeeded subscription deployment named 'azure-setup-*' found; querying resource group directly.)"
+fi
+
+ACR_NAME="$(az acr list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
+ST_NAME="$(az storage account list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
+REDIS_NAME="$(az redis list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
+PG_HOST="$(az postgres flexible-server list -g "$RG_NAME" --query '[0].fullyQualifiedDomainName' -o tsv 2>/dev/null || true)"
+ACA_NAME="$(az containerapp list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
+AGW_IP="$(az network public-ip list -g "$RG_NAME" --query '[0].ipAddress' -o tsv 2>/dev/null || true)"
+SWA_HOST="$(az staticwebapp list -g "$RG_NAME" --query '[0].defaultHostname' -o tsv 2>/dev/null || true)"
+
+echo ""
+echo "=== Endpoints ==="
+echo "App Gateway URL : http://${AGW_IP:-<pending>}"
+echo "Static Web App  : https://${SWA_HOST:-<pending>}"
+echo "Container App   : ${ACA_NAME:-<none>}"
+
+if [[ -n "$ACR_NAME" ]]; then
+  ACR_SERVER="$(az acr show -n "$ACR_NAME" -g "$RG_NAME" --query 'loginServer' -o tsv)"
+  ACR_USER="$(az acr credential show -n "$ACR_NAME" -g "$RG_NAME" --query 'username' -o tsv)"
+  ACR_PASS="$(az acr credential show -n "$ACR_NAME" -g "$RG_NAME" --query 'passwords[0].value' -o tsv)"
+  echo ""
+  echo "=== Docker Registry (ACR) ==="
+  echo "ACR_LOGIN_SERVER=${ACR_SERVER}"
+  echo "ACR_USERNAME=${ACR_USER}"
+  echo "ACR_PASSWORD=${ACR_PASS}"
+  echo ""
+  echo "# Docker login / build / push example:"
+  echo "docker login ${ACR_SERVER} -u ${ACR_USER} -p '${ACR_PASS}'"
+  echo "docker build -t ${ACR_SERVER}/laravel-app:latest ."
+  echo "docker push ${ACR_SERVER}/laravel-app:latest"
+  echo "az containerapp registry set -n ${ACA_NAME:-ca-${NAME_PREFIX}-${ENV_NAME}} -g ${RG_NAME} --server ${ACR_SERVER} --username ${ACR_USER} --password '${ACR_PASS}'"
+  echo "az containerapp update -n ${ACA_NAME:-ca-${NAME_PREFIX}-${ENV_NAME}} -g ${RG_NAME} --image ${ACR_SERVER}/laravel-app:latest"
+fi
+
+ST_KEY=""
+ST_CONN=""
+ST_BLOB_URL=""
+if [[ -n "$ST_NAME" ]]; then
+  ST_KEY="$(az storage account keys list -n "$ST_NAME" -g "$RG_NAME" --query '[0].value' -o tsv)"
+  ST_CONN="$(az storage account show-connection-string -n "$ST_NAME" -g "$RG_NAME" --query 'connectionString' -o tsv)"
+  ST_BLOB_URL="$(az storage account show -n "$ST_NAME" -g "$RG_NAME" --query 'primaryEndpoints.blob' -o tsv)"
+fi
+
+REDIS_HOST=""
+REDIS_KEY=""
+if [[ -n "$REDIS_NAME" ]]; then
+  REDIS_HOST="$(az redis show -n "$REDIS_NAME" -g "$RG_NAME" --query 'hostName' -o tsv)"
+  REDIS_KEY="$(az redis list-keys -n "$REDIS_NAME" -g "$RG_NAME" --query 'primaryKey' -o tsv)"
+fi
+
+echo ""
+echo "=== Laravel .env Snippet ==="
+cat <<EOF
+APP_ENV=${ENV_NAME}
+LOG_CHANNEL=stderr
+
+DB_CONNECTION=pgsql
+DB_HOST=${PG_HOST:-<pending>}
+DB_PORT=5432
+DB_DATABASE=appdb
+DB_USERNAME=pgadmin
+DB_PASSWORD=<POSTGRES_ADMIN_PASSWORD>
+
+REDIS_HOST=${REDIS_HOST:-<pending>}
+REDIS_PORT=6380
+REDIS_PASSWORD=${REDIS_KEY:-<pending>}
+REDIS_SCHEME=tls
+
+AZURE_STORAGE_NAME=${ST_NAME:-<pending>}
+AZURE_STORAGE_KEY=${ST_KEY:-<pending>}
+AZURE_STORAGE_CONNECTION_STRING=${ST_CONN:-<pending>}
+AZURE_STORAGE_CONTAINER=uploads
+AZURE_STORAGE_URL=${ST_BLOB_URL:-<pending>}
+EOF
