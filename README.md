@@ -1,6 +1,46 @@
 # azure-setup
 
-Azure の IaC（**Bicep**）を作成してリソース構築を試すための学習・検証用リポジトリです。
+Apache + PHP + Laravel アプリの本番構成を想定し、Azure の IaC（**Bicep**）でリソース一式を自動構築するためのリポジトリです。
+
+## 構成イメージ
+
+```text
+[ユーザー]
+   ├─► Static Web Apps (静的フロントエンド / CDN)
+   └─► Application Gateway + WAF_v2 (パブリック入口・攻撃防御)
+          └─► [VNet: 10.0.0.0/16]
+                └─► Container Apps (Apache + PHP + Laravel / 内部限定)
+                      ├─► ACR (Docker イメージ取得: Managed Identity 認証)
+                      ├─► Key Vault (Private Endpoint 経由でパスワード取得)
+                      ├─► PostgreSQL Flexible Server (snet-db に完全閉域)
+                      ├─► Redis (Private Endpoint 経由で完全閉域)
+                      ├─► Blob Storage (Private Endpoint 経由で完全閉域)
+                      └─► Log Analytics (アプリ＆AppGW ログ集約)
+```
+
+## 作成される Azure リソース一覧
+
+デフォルト設定（`namePrefix = 'azsetup'`、`environmentName = 'prod'`、`location = 'japaneast'`）でデプロイした際に作成されるリソースです。
+
+| カテゴリ | Azure リソース | 命名パターン | 主な SKU / 設定 | 役割 | モジュール |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 管理 | Resource Group | `rg-azsetup-prod` | `japaneast` | 全リソースをまとめる箱（削除も一括） | `infra/main.bicep` |
+| 認証・権限 | User-Assigned Managed Identity | `id-azsetup-prod` | RBAC 付与先 | Container Apps から Key Vault / ACR / Blob への自動認証 ID | `modules/identity.bicep` |
+| 監視・ログ | Log Analytics Workspace | `log-azsetup-prod` | `PerGB2018` / 90 日保持 | Container Apps・AppGW のログ集約 | `modules/log-analytics.bicep` |
+| ネットワーク | Virtual Network | `vnet-azsetup-prod` | `10.0.0.0/16`（4 サブネット） | 閉域ネットワーク基盤（`snet-appgw` / `snet-aca` / `snet-db` / `snet-pe`） | `modules/network.bicep` |
+| ネットワーク | Network Security Group (×3) | `nsg-{appgw,aca,db}-azsetup-prod` | 最小権限ルール | サブネット単位の通信制御（80/443・5432 等） | `modules/network.bicep` |
+| ネットワーク | Private Endpoint & Private DNS (×3) | `pe-{blob,redis,kv}-azsetup-prod` | `snet-pe` 配置 | Blob / Redis / Key Vault の VNet 完全閉域化と名前解決 | `modules/private-endpoint.bicep` |
+| 入口・防御 | Public IP Address | `pip-agw-azsetup-prod` | `Standard` / 静的 / ゾーン冗長 | Application Gateway の外部公開 IP | `modules/app-gateway.bicep` |
+| 入口・防御 | WAF Policy | `waf-azsetup-prod` | `OWASP 3.2` / `Prevention` | SQLi・XSS 等の Web 攻撃を自動遮断 | `modules/app-gateway.bicep` |
+| 入口・防御 | Application Gateway (+ 診断設定) | `agw-azsetup-prod` | `WAF_v2` / ゾーン冗長 / min 1〜max 5 | 外部リクエストを Container Apps へ振り分け＋ログ転送 | `modules/app-gateway.bicep` |
+| アプリ基盤 | Container Apps Environment | `cae-azsetup-prod` | 内部限定 (`internal: true`) / ゾーン冗長 | VNet 統合されたコンテナ実行環境 | `modules/container-apps.bicep` |
+| アプリ基盤 | Container App | `ca-azsetup-prod` | `0.5 vCPU / 1Gi` / min 1〜max 5 | Apache + PHP + Laravel コンテナ実行・環境変数自動注入 | `modules/container-apps.bicep` |
+| コンテナ | Azure Container Registry (+ RBAC) | `crazsetupprod<hash>` | `Standard` / 管理者キー有効 + `AcrPull` | Docker イメージ保管（キーで Push、Managed Identity で Pull） | `modules/acr.bicep` |
+| フロント | Static Web Apps | `stapp-azsetup-prod` | `Standard` / `eastasia` | 静的フロントエンド配信（グローバル CDN・自動 HTTPS） | `modules/static-web-app.bicep` |
+| DB | PostgreSQL Flexible Server (+ DB / Private DNS) | `psql-azsetup-prod-<hash>` | `Standard_D2ds_v4` / v16 / ゾーン冗長 HA / 64GB | メイン DB（初期 DB `appdb`、`snet-db` 委任で完全閉域） | `modules/postgresql.bicep` |
+| キャッシュ | Azure Cache for Redis | `redis-azsetup-prod-<hash>` | `Standard C1` / TLS 1.2 / 公開遮断 | セッション・キャッシュ・キュー用ストア（Private Endpoint 接続） | `modules/redis.bicep` |
+| ストレージ | Storage Account & Blob Container (+ RBAC) | `stazsetup<hash>` (`uploads`) | `Standard_ZRS` / 公開遮断 + `Blob Data Contributor` | アップロード画像・ファイル保存（Private Endpoint 接続） | `modules/storage.bicep` |
+| 機密管理 | Key Vault (+ Secrets / RBAC) | `kv-azsetup-prod-<hash>` | `Standard` / RBAC / パージ保護 90 日 / 公開遮断 | DB・Redis・Storage のパスワード／キー保管と安全参照 | `modules/key-vault.bicep` |
 
 ## 前提条件
 - [Azure CLI (`az`)](https://learn.microsoft.com/cli/azure/install-azure-cli)
@@ -29,20 +69,29 @@ bash scripts/validate.sh
 ```
 
 ### 変更差分の事前確認（What-If）
+デプロイ・What-If 実行前に、PostgreSQL 管理者パスワードを環境変数へセットしてください。
 ```bash
+export POSTGRES_ADMIN_PASSWORD='<STRONG_PASSWORD>'
 bash scripts/whatif.sh
 ```
 
 ### デプロイ（What-If 確認プロンプト付き）
 ```bash
+export POSTGRES_ADMIN_PASSWORD='<STRONG_PASSWORD>'
 bash scripts/deploy.sh
+```
+
+### 接続情報・Docker プッシュ情報の確認
+デプロイ後に ACR のログイン情報・Docker プッシュコマンド例・Laravel `.env` スニペットを一覧表示します。
+```bash
+bash scripts/show-outputs.sh
 ```
 
 ### 片付け（Resource Group の削除）
 実験が終わったら不要な課金を防ぐため、Resource Group ごと削除してください。
 ```bash
-bash scripts/destroy.sh            # rg-azsetup-dev を削除
-bash scripts/destroy.sh azsetup stg
+bash scripts/destroy.sh            # rg-azsetup-prod を削除
+bash scripts/destroy.sh azsetup dev
 ```
 
 ## ディレクトリ構成
