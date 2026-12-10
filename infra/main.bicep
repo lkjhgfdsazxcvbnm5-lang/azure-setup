@@ -7,10 +7,10 @@
 //
 // 【全体の構成イメージ】
 //   [ユーザー]
-//      ├─► Static Web Apps (静的フロントエンド / CDN)
-//      └─► Application Gateway + WAF_v2 (パブリック入口・攻撃防御)
+//      └─► Application Gateway + WAF_v2 (パブリック入口・パスベースルーティング)
 //             └─► [VNet: 10.0.0.0/16]
-//                   └─► Container Apps (Apache + PHP + Laravel / 内部限定)
+//                   ├─► (/static/*) Static Web Apps (Private Endpoint 経由で完全閉域)
+//                   └─► (/* ルート) Container Apps (Apache + PHP + Laravel / 内部限定)
 //                         ├─► ACR (Docker イメージ取得: Managed Identity 認証)
 //                         ├─► Key Vault (Private Endpoint 経由でパスワード取得)
 //                         ├─► PostgreSQL Flexible Server (snet-db に完全閉域)
@@ -159,7 +159,7 @@ module acr 'modules/acr.bicep' = {
   }
 }
 
-// 3-4. Static Web Apps（フロントエンド配信）
+// 3-4. Static Web Apps（静的フロントエンド配信・パブリックアクセス遮断）
 module staticWebApp 'modules/static-web-app.bicep' = {
   name: 'stapp-${namePrefix}-${environmentName}'
   scope: rg
@@ -167,6 +167,24 @@ module staticWebApp 'modules/static-web-app.bicep' = {
     location: staticWebAppLocation
     namePrefix: namePrefix
     environmentName: environmentName
+    tags: tags
+  }
+}
+
+// 3-5. Static Web Apps 用 Private Endpoint（AppGW 配下からのみ接続可能にする）
+module staticWebAppPrivateEndpoint 'modules/private-endpoint.bicep' = {
+  name: 'pe-swa-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    name: 'pe-swa-${namePrefix}-${environmentName}'
+    subnetId: network.outputs.privateEndpointSubnetId
+    vnetId: network.outputs.vnetId
+    targetResourceId: staticWebApp.outputs.id
+    groupIds: [
+      'staticSites'
+    ]
+    privateDnsZoneName: 'privatelink.azurestaticapps.net'
     tags: tags
   }
 }
@@ -298,7 +316,7 @@ module containerApps 'modules/container-apps.bicep' = {
   ]
 }
 
-// 6-2. Application Gateway WAF_v2（外部アクセスを受け Container Apps へ転送）
+// 6-2. Application Gateway WAF_v2（外部アクセスを受け、/* → Laravel、/static/* → Static Web Apps へ振り分け）
 module appGateway 'modules/app-gateway.bicep' = {
   name: 'agw-${namePrefix}-${environmentName}'
   scope: rg
@@ -309,8 +327,13 @@ module appGateway 'modules/app-gateway.bicep' = {
     tags: tags
     appGatewaySubnetId: network.outputs.appGatewaySubnetId
     backendFqdn: containerApps.outputs.fqdn
+    staticWebAppFqdn: staticWebApp.outputs.defaultHostname
     logAnalyticsWorkspaceId: logAnalytics.outputs.id
   }
+  // Static Web Apps の Private Endpoint（名前解決含む）の準備が終わってから AppGW を作成する
+  dependsOn: [
+    staticWebAppPrivateEndpoint
+  ]
 }
 
 // =============================================================================

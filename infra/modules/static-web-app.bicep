@@ -2,13 +2,17 @@
 // static-web-app.bicep — Azure Static Web Apps（静的フロントエンド配信）
 // =============================================================================
 // 【役割】
-//   React / Vue / Next.js（静的出力）や LP などの静的フロントエンドを
-//   グローバル CDN ＋ 自動 HTTPS 付きで配信するマネージドサービスです。
+//   React / Vue などの静的フロントエンドや静的アセットを配信するマネージドサービスです。
+//
+// 【本番向けの閉域化設定】
+//   - Standard プラン + publicNetworkAccess: 'Disabled'
+//     インターネットからの直接アクセス（*.azurestaticapps.net）を遮断し、
+//     VNet 内の Private Endpoint 経由で Application Gateway (WAF_v2) 配下から
+//     配信する完全閉域構成にします。
 //
 // 【リージョンの注意点】
 //   Static Web Apps は japaneast（東日本）リージョンに非対応のため、
 //   日本から最も近い対応リージョンである eastasia（東アジア）をデフォルトにしています。
-//   ※ 実際のコンテンツ配信自体はグローバルエッジ（CDN）から行われます。
 // =============================================================================
 
 @description('Azure region for Static Web Apps (japaneast is not supported; use eastasia, westus2, etc.).')
@@ -32,15 +36,17 @@ resource staticWebApp 'Microsoft.Web/staticSites@2025-03-01' = {
   location: location
   tags: tags
   sku: {
-    // 本番向けの Standard プラン（SLA 保証・カスタム認証・バックエンド連携対応）
-    // ※ 検証だけなら 'Free' に下げると無料枠で使えます
+    // Private Endpoint 対応のため Standard プランを使用（Free プランは閉域化不可）
     name: 'Standard'
     tier: 'Standard'
   }
-  properties: {}
+  properties: {
+    // 外部からの直アクセスを禁止し、Application Gateway → Private Endpoint 経由のみ許可
+    publicNetworkAccess: 'Disabled'
+  }
 }
 
-// defaultHostname は自動発行される公開 URL（例: xxxx.azurestaticapps.net）
+// defaultHostname は AppGW のバックエンド設定および Private DNS で使用するホスト名
 output id string = staticWebApp.id
 output name string = staticWebApp.name
 output defaultHostname string = staticWebApp.properties.defaultHostname

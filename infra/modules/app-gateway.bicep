@@ -3,8 +3,13 @@
 // =============================================================================
 // 【役割】
 //   インターネットからのアクセスを最初に受け止め、WAF（Web Application Firewall）で
-//   SQL インジェクションや XSS などの攻撃をブロックした上で、VNet 内部にある
-//   Container Apps へ安全に振り分けるリバースプロキシ／ロードバランサーです。
+//   SQL インジェクションや XSS などの攻撃をブロックした上で、URL のパスに応じて
+//   VNet 内部の「Container Apps（Laravel）」と「Static Web Apps」へ振り分けます。
+//
+// 【パスベースルーティング設計】
+//   - デフォルト（/*）  → Container Apps（Apache + PHP + Laravel）
+//   - /static/*         → Static Web Apps（Private Endpoint 経由・HTTPS 転送）
+//   ※ パス配列（staticWebAppPaths）を変更すれば /app/* や /lp/* 等へ自由に切り替え可能です。
 //
 // 【本番向けのポイント】
 //   - WAF_v2 + OWASP 3.2（Prevention モード）: 攻撃通信を検知だけでなく自動遮断
@@ -30,8 +35,16 @@ param tags object
 @description('Subnet ID dedicated to Application Gateway.')
 param appGatewaySubnetId string
 
-@description('Backend FQDN of the Container App.')
+@description('Backend FQDN of the Container App (Laravel).')
 param backendFqdn string
+
+@description('Backend hostname of the Static Web App.')
+param staticWebAppFqdn string
+
+@description('URL path patterns routed to Static Web Apps.')
+param staticWebAppPaths array = [
+  '/static/*'
+]
 
 @description('Log Analytics workspace ID for diagnostic logs.')
 param logAnalyticsWorkspaceId string
@@ -88,8 +101,10 @@ resource wafPolicy 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPo
 }
 
 // -----------------------------------------------------------------------------
-// 3. Application Gateway 本体
-//    [パブリック IP:80] → [リスナー] → [ルーティング規則] → [バックエンド設定] → [Container Apps]
+// 3. Application Gateway 本体（パスベースルーティング構成）
+//    [パブリック IP:80] → [リスナー] → [URL パスマップ]
+//      ├─ デフォルト (/*)  → Container Apps (HTTP:80)
+//      └─ /static/*        → Static Web Apps (HTTPS:443 / Private Endpoint 経由)
 // -----------------------------------------------------------------------------
 resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
   name: appGwName
@@ -146,7 +161,7 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
         }
       }
     ]
-    // 転送先バックエンド（Container Apps の内部 FQDN を指定）
+    // 転送先バックエンドプール（Laravel 用と Static Web Apps 用の 2 系統）
     backendAddressPools: [
       {
         name: 'acaBackendPool'
@@ -158,16 +173,39 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
           ]
         }
       }
+      {
+        name: 'swaBackendPool'
+        properties: {
+          backendAddresses: [
+            {
+              fqdn: staticWebAppFqdn
+            }
+          ]
+        }
+      }
     ]
-    // バックエンドへの通信ルール
+    // バックエンドごとの通信ルール
     backendHttpSettingsCollection: [
       {
+        // Container Apps（Laravel）向け：VNet 内部 HTTP:80
         name: 'acaHttpSettings'
         properties: {
           port: 80
           protocol: 'Http'
           cookieBasedAffinity: 'Disabled'
           // Container Apps は Host ヘッダーでアプリを振り分けるため true が必須
+          pickHostNameFromBackendAddress: true
+          requestTimeout: 30
+        }
+      }
+      {
+        // Static Web Apps 向け：HTTPS:443 が必須
+        name: 'swaHttpsSettings'
+        properties: {
+          port: 443
+          protocol: 'Https'
+          cookieBasedAffinity: 'Disabled'
+          // Static Web Apps は正規ホスト名での SNI / Host ヘッダーが必須
           pickHostNameFromBackendAddress: true
           requestTimeout: 30
         }
@@ -188,21 +226,46 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
         }
       }
     ]
-    // リスナーで受けた通信をどのバックエンドへ流すか紐づけるルール
+    // パスに応じた振り分けマップ（デフォルトは Laravel、特定パスは Static Web Apps）
+    urlPathMaps: [
+      {
+        name: 'appUrlPathMap'
+        properties: {
+          defaultBackendAddressPool: {
+            id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'acaBackendPool')
+          }
+          defaultBackendHttpSettings: {
+            id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'acaHttpSettings')
+          }
+          pathRules: [
+            {
+              name: 'staticWebAppRule'
+              properties: {
+                paths: staticWebAppPaths
+                backendAddressPool: {
+                  id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'swaBackendPool')
+                }
+                backendHttpSettings: {
+                  id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'swaHttpsSettings')
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+    // リスナーで受けた通信を URL パスマップ経由で振り分けるルール
     requestRoutingRules: [
       {
-        name: 'defaultRoutingRule'
+        name: 'pathBasedRoutingRule'
         properties: {
-          ruleType: 'Basic'
+          ruleType: 'PathBasedRouting'
           priority: 100
           httpListener: {
             id: resourceId('Microsoft.Network/applicationGateways/httpListeners', appGwName, 'httpListener')
           }
-          backendAddressPool: {
-            id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'acaBackendPool')
-          }
-          backendHttpSettings: {
-            id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'acaHttpSettings')
+          urlPathMap: {
+            id: resourceId('Microsoft.Network/applicationGateways/urlPathMaps', appGwName, 'appUrlPathMap')
           }
         }
       }
