@@ -1,9 +1,35 @@
+// =============================================================================
+// main.bicep — 全体の親設計図（エントリーポイント）
+// =============================================================================
+// 【このファイルの役割】
+//   1 回のデプロイ操作で「Resource Group（箱）」を作成し、その中に
+//   Apache + PHP + Laravel 本番環境に必要な全リソースを順番・依存関係ごと自動構築します。
+//
+// 【全体の構成イメージ】
+//   [ユーザー]
+//      ├─► Static Web Apps (静的フロントエンド / CDN)
+//      └─► Application Gateway + WAF_v2 (パブリック入口・攻撃防御)
+//             └─► [VNet: 10.0.0.0/16]
+//                   └─► Container Apps (Apache + PHP + Laravel / 内部限定)
+//                         ├─► ACR (Docker イメージ取得: Managed Identity 認証)
+//                         ├─► Key Vault (Private Endpoint 経由でパスワード取得)
+//                         ├─► PostgreSQL Flexible Server (snet-db に完全閉域)
+//                         ├─► Redis (Private Endpoint 経由で完全閉域)
+//                         ├─► Blob Storage (Private Endpoint 経由で完全閉域)
+//                         └─► Log Analytics (アプリ＆AppGW ログ集約)
+// =============================================================================
+
+// サブスクリプションスコープで実行することで、Resource Group 自体の作成から一括で行えます
 targetScope = 'subscription'
 
+// -----------------------------------------------------------------------------
+// パラメータ定義（実際の値は infra/main.bicepparam から渡されます）
+// -----------------------------------------------------------------------------
 @description('Azure region for the resource group and regional resources.')
 param location string = 'japaneast'
 
 @description('Azure region for Static Web Apps (japaneast is not supported).')
+// Static Web Apps は東日本非対応のため、最寄りの東アジアを別パラメータで指定
 param staticWebAppLocation string = 'eastasia'
 
 @description('Deployment environment name.')
@@ -23,21 +49,33 @@ param namePrefix string = 'azsetup'
 param postgresAdminLogin string = 'pgadmin'
 
 @description('PostgreSQL administrator password.')
+// @secure() によりデプロイログや履歴にパスワードが表示されないよう保護
 @secure()
 param postgresAdminPassword string
 
+// 全リソースへ共通で付与する管理用タグ（コスト集計や IaC 管理対象の識別に利用）
 var tags = {
   project: 'azure-setup'
   env: environmentName
   managedBy: 'bicep'
 }
 
+// =============================================================================
+// Step 1: Resource Group（すべてのリソースを入れる「箱」）
+//   ※ 実験終了時はこの箱ごと削除（scripts/destroy.sh）すれば課金を完全に止められます
+// =============================================================================
 resource rg 'Microsoft.Resources/resourceGroups@2025-04-01' = {
   name: 'rg-${namePrefix}-${environmentName}'
   location: location
   tags: tags
 }
 
+// =============================================================================
+// Step 2: 共通基盤（認証 ID・ログ基盤・仮想ネットワーク）
+//   以降のほぼすべてのリソースが参照する土台を最初に作成します
+// =============================================================================
+
+// 2-1. Container Apps 用の User-Assigned Managed Identity
 module identity 'modules/identity.bicep' = {
   name: 'id-${namePrefix}-${environmentName}'
   scope: rg
@@ -49,6 +87,7 @@ module identity 'modules/identity.bicep' = {
   }
 }
 
+// 2-2. ログ集約基盤（Log Analytics Workspace）
 module logAnalytics 'modules/log-analytics.bicep' = {
   name: 'log-${namePrefix}-${environmentName}'
   scope: rg
@@ -60,6 +99,7 @@ module logAnalytics 'modules/log-analytics.bicep' = {
   }
 }
 
+// 2-3. 仮想ネットワーク（VNet + 4 サブネット + 各 NSG）
 module network 'modules/network.bicep' = {
   name: 'network-${namePrefix}-${environmentName}'
   scope: rg
@@ -71,6 +111,11 @@ module network 'modules/network.bicep' = {
   }
 }
 
+// =============================================================================
+// Step 3: ストレージ・コンテナレジストリ・静的フロントエンド
+// =============================================================================
+
+// 3-1. Blob Storage（外部アクセス遮断 + Managed Identity に Blob 権限付与）
 module storage 'modules/storage.bicep' = {
   name: 'storage-${namePrefix}-${environmentName}'
   scope: rg
@@ -82,6 +127,7 @@ module storage 'modules/storage.bicep' = {
   }
 }
 
+// 3-2. Blob Storage 用 Private Endpoint（VNet 内からのみ接続可能にする）
 module storagePrivateEndpoint 'modules/private-endpoint.bicep' = {
   name: 'pe-blob-${namePrefix}-${environmentName}'
   scope: rg
@@ -94,11 +140,13 @@ module storagePrivateEndpoint 'modules/private-endpoint.bicep' = {
     groupIds: [
       'blob'
     ]
+    // environment().suffixes.storage で 'core.windows.net' を動的取得（クラウド互換性のため）
     privateDnsZoneName: 'privatelink.blob.${environment().suffixes.storage}'
     tags: tags
   }
 }
 
+// 3-3. Azure Container Registry（Docker イメージ置き場 + AcrPull 権限付与）
 module acr 'modules/acr.bicep' = {
   name: 'acr-${namePrefix}-${environmentName}'
   scope: rg
@@ -111,6 +159,7 @@ module acr 'modules/acr.bicep' = {
   }
 }
 
+// 3-4. Static Web Apps（フロントエンド配信）
 module staticWebApp 'modules/static-web-app.bicep' = {
   name: 'stapp-${namePrefix}-${environmentName}'
   scope: rg
@@ -122,6 +171,11 @@ module staticWebApp 'modules/static-web-app.bicep' = {
   }
 }
 
+// =============================================================================
+// Step 4: データベース & キャッシュ（すべて VNet 内に完全閉域化）
+// =============================================================================
+
+// 4-1. PostgreSQL Flexible Server（snet-db サブネットへ直接配置・ゾーン冗長 HA）
 module postgresql 'modules/postgresql.bicep' = {
   name: 'psql-${namePrefix}-${environmentName}'
   scope: rg
@@ -137,6 +191,7 @@ module postgresql 'modules/postgresql.bicep' = {
   }
 }
 
+// 4-2. Azure Cache for Redis（Standard C1・パブリックアクセス遮断）
 module redis 'modules/redis.bicep' = {
   name: 'redis-${namePrefix}-${environmentName}'
   scope: rg
@@ -148,6 +203,7 @@ module redis 'modules/redis.bicep' = {
   }
 }
 
+// 4-3. Redis 用 Private Endpoint（VNet 内からのみ接続可能にする）
 module redisPrivateEndpoint 'modules/private-endpoint.bicep' = {
   name: 'pe-redis-${namePrefix}-${environmentName}'
   scope: rg
@@ -165,6 +221,12 @@ module redisPrivateEndpoint 'modules/private-endpoint.bicep' = {
   }
 }
 
+// =============================================================================
+// Step 5: シークレット管理（Key Vault + Private Endpoint）
+//   DB パスワード・Redis キー・Storage キーを Key Vault に集約して登録します
+// =============================================================================
+
+// 5-1. Key Vault 本体 + シークレット自動登録 + Managed Identity へ読み取り権限付与
 module keyVault 'modules/key-vault.bicep' = {
   name: 'kv-${namePrefix}-${environmentName}'
   scope: rg
@@ -180,6 +242,7 @@ module keyVault 'modules/key-vault.bicep' = {
   }
 }
 
+// 5-2. Key Vault 用 Private Endpoint（VNet 内からのみシークレット取得可能にする）
 module keyVaultPrivateEndpoint 'modules/private-endpoint.bicep' = {
   name: 'pe-kv-${namePrefix}-${environmentName}'
   scope: rg
@@ -197,6 +260,11 @@ module keyVaultPrivateEndpoint 'modules/private-endpoint.bicep' = {
   }
 }
 
+// =============================================================================
+// Step 6: アプリ実行基盤（Container Apps）& 入口（Application Gateway WAF_v2）
+// =============================================================================
+
+// 6-1. Container Apps（Key Vault 参照・ACR 連携・Laravel 環境変数を自動注入）
 module containerApps 'modules/container-apps.bicep' = {
   name: 'aca-${namePrefix}-${environmentName}'
   scope: rg
@@ -222,6 +290,7 @@ module containerApps 'modules/container-apps.bicep' = {
     blobContainerName: storage.outputs.containerName
     storageKeySecretUri: keyVault.outputs.storageCredSecretUri
   }
+  // すべての Private Endpoint（名前解決含む）の準備が終わってから Container Apps を起動する
   dependsOn: [
     storagePrivateEndpoint
     redisPrivateEndpoint
@@ -229,6 +298,7 @@ module containerApps 'modules/container-apps.bicep' = {
   ]
 }
 
+// 6-2. Application Gateway WAF_v2（外部アクセスを受け Container Apps へ転送）
 module appGateway 'modules/app-gateway.bicep' = {
   name: 'agw-${namePrefix}-${environmentName}'
   scope: rg
@@ -243,6 +313,9 @@ module appGateway 'modules/app-gateway.bicep' = {
   }
 }
 
+// =============================================================================
+// デプロイ後の出力値（パスワード等の機密情報はここには出さず scripts/show-outputs.sh で取得）
+// =============================================================================
 output resourceGroupName string = rg.name
 output managedIdentityName string = identity.outputs.name
 output logAnalyticsWorkspaceName string = logAnalytics.outputs.name
