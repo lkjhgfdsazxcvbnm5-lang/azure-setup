@@ -9,8 +9,8 @@
 //   [ユーザー]
 //      └─► Application Gateway + WAF_v2 (パブリック入口・パスベースルーティング)
 //             └─► [VNet: 10.0.0.0/16]
-//                   ├─► (/static/*) Static Web Apps (Private Endpoint 経由で完全閉域)
-//                   └─► (/* ルート) Container Apps (Apache + PHP + Laravel / 内部限定)
+//                   ├─► (/* ルート) Static Web Apps (Svelte / Private Endpoint 経由で完全閉域)
+//                   └─► (/api/*, /app/* 等) Container Apps (Apache + PHP + Laravel / 内部限定)
 //                         ├─► ACR (Docker イメージ取得: Managed Identity 認証)
 //                         ├─► Key Vault (Private Endpoint 経由でパスワード取得)
 //                         ├─► PostgreSQL Flexible Server (snet-db に完全閉域)
@@ -44,6 +44,13 @@ param environmentName string = 'prod'
 @minLength(2)
 @maxLength(8)
 param namePrefix string = 'azsetup'
+
+@description('URL path patterns routed to Container Apps (Laravel API and sub-paths).')
+// Container Apps（Laravel）へ振り分けるパス一覧（これ以外はすべて Static Web Apps へ転送）
+param containerAppPaths array = [
+  '/api/*'
+  '/app/*'
+]
 
 @description('PostgreSQL administrator login name.')
 param postgresAdminLogin string = 'pgadmin'
@@ -316,7 +323,7 @@ module containerApps 'modules/container-apps.bicep' = {
   ]
 }
 
-// 6-2. Application Gateway WAF_v2（外部アクセスを受け、/* → Laravel、/static/* → Static Web Apps へ振り分け）
+// 6-2. Application Gateway WAF_v2（外部アクセスを受け、/* → Svelte、containerAppPaths → Laravel へ振り分け）
 module appGateway 'modules/app-gateway.bicep' = {
   name: 'agw-${namePrefix}-${environmentName}'
   scope: rg
@@ -328,6 +335,7 @@ module appGateway 'modules/app-gateway.bicep' = {
     appGatewaySubnetId: network.outputs.appGatewaySubnetId
     backendFqdn: containerApps.outputs.fqdn
     staticWebAppFqdn: staticWebApp.outputs.defaultHostname
+    containerAppPaths: containerAppPaths
     logAnalyticsWorkspaceId: logAnalytics.outputs.id
   }
   // Static Web Apps の Private Endpoint（名前解決含む）の準備が終わってから AppGW を作成する

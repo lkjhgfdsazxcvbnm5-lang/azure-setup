@@ -4,12 +4,12 @@
 // 【役割】
 //   インターネットからのアクセスを最初に受け止め、WAF（Web Application Firewall）で
 //   SQL インジェクションや XSS などの攻撃をブロックした上で、URL のパスに応じて
-//   VNet 内部の「Container Apps（Laravel）」と「Static Web Apps」へ振り分けます。
+//   「Static Web Apps（Svelte）」と「Container Apps（Laravel）」へ振り分けます。
 //
 // 【パスベースルーティング設計】
-//   - デフォルト（/*）  → Container Apps（Apache + PHP + Laravel）
-//   - /static/*         → Static Web Apps（Private Endpoint 経由・HTTPS 転送）
-//   ※ パス配列（staticWebAppPaths）を変更すれば /app/* や /lp/* 等へ自由に切り替え可能です。
+//   - デフォルト（/* ルート） → Static Web Apps（Svelte / Private Endpoint 経由・HTTPS 転送）
+//   - containerAppPaths       → Container Apps（Laravel / VNet 内部・HTTP 転送）
+//     ※ デフォルトは ['/api/*', '/app/*']。main.bicepparam から自由に追加・変更できます。
 //
 // 【本番向けのポイント】
 //   - WAF_v2 + OWASP 3.2（Prevention モード）: 攻撃通信を検知だけでなく自動遮断
@@ -38,12 +38,13 @@ param appGatewaySubnetId string
 @description('Backend FQDN of the Container App (Laravel).')
 param backendFqdn string
 
-@description('Backend hostname of the Static Web App.')
+@description('Backend hostname of the Static Web App (Svelte).')
 param staticWebAppFqdn string
 
-@description('URL path patterns routed to Static Web Apps.')
-param staticWebAppPaths array = [
-  '/static/*'
+@description('URL path patterns routed to Container Apps (Laravel API and sub-paths).')
+param containerAppPaths array = [
+  '/api/*'
+  '/app/*'
 ]
 
 @description('Log Analytics workspace ID for diagnostic logs.')
@@ -103,8 +104,8 @@ resource wafPolicy 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPo
 // -----------------------------------------------------------------------------
 // 3. Application Gateway 本体（パスベースルーティング構成）
 //    [パブリック IP:80] → [リスナー] → [URL パスマップ]
-//      ├─ デフォルト (/*)  → Container Apps (HTTP:80)
-//      └─ /static/*        → Static Web Apps (HTTPS:443 / Private Endpoint 経由)
+//      ├─ デフォルト (/*)         → Static Web Apps (Svelte / HTTPS:443 / Private Endpoint)
+//      └─ containerAppPaths 該当  → Container Apps (Laravel / HTTP:80 / VNet 内部)
 // -----------------------------------------------------------------------------
 resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
   name: appGwName
@@ -161,18 +162,8 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
         }
       }
     ]
-    // 転送先バックエンドプール（Laravel 用と Static Web Apps 用の 2 系統）
+    // 転送先バックエンドプール（Static Web Apps 用と Container Apps 用の 2 系統）
     backendAddressPools: [
-      {
-        name: 'acaBackendPool'
-        properties: {
-          backendAddresses: [
-            {
-              fqdn: backendFqdn
-            }
-          ]
-        }
-      }
       {
         name: 'swaBackendPool'
         properties: {
@@ -183,9 +174,31 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
           ]
         }
       }
+      {
+        name: 'acaBackendPool'
+        properties: {
+          backendAddresses: [
+            {
+              fqdn: backendFqdn
+            }
+          ]
+        }
+      }
     ]
     // バックエンドごとの通信ルール
     backendHttpSettingsCollection: [
+      {
+        // Static Web Apps（Svelte）向け：HTTPS:443 が必須
+        name: 'swaHttpsSettings'
+        properties: {
+          port: 443
+          protocol: 'Https'
+          cookieBasedAffinity: 'Disabled'
+          // Static Web Apps は正規ホスト名での SNI / Host ヘッダーが必須
+          pickHostNameFromBackendAddress: true
+          requestTimeout: 30
+        }
+      }
       {
         // Container Apps（Laravel）向け：VNet 内部 HTTP:80
         name: 'acaHttpSettings'
@@ -194,18 +207,6 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
           protocol: 'Http'
           cookieBasedAffinity: 'Disabled'
           // Container Apps は Host ヘッダーでアプリを振り分けるため true が必須
-          pickHostNameFromBackendAddress: true
-          requestTimeout: 30
-        }
-      }
-      {
-        // Static Web Apps 向け：HTTPS:443 が必須
-        name: 'swaHttpsSettings'
-        properties: {
-          port: 443
-          protocol: 'Https'
-          cookieBasedAffinity: 'Disabled'
-          // Static Web Apps は正規ホスト名での SNI / Host ヘッダーが必須
           pickHostNameFromBackendAddress: true
           requestTimeout: 30
         }
@@ -226,27 +227,27 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
         }
       }
     ]
-    // パスに応じた振り分けマップ（デフォルトは Laravel、特定パスは Static Web Apps）
+    // パスに応じた振り分けマップ（デフォルトは Svelte、containerAppPaths 該当時は Laravel）
     urlPathMaps: [
       {
         name: 'appUrlPathMap'
         properties: {
           defaultBackendAddressPool: {
-            id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'acaBackendPool')
+            id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'swaBackendPool')
           }
           defaultBackendHttpSettings: {
-            id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'acaHttpSettings')
+            id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'swaHttpsSettings')
           }
           pathRules: [
             {
-              name: 'staticWebAppRule'
+              name: 'containerAppRule'
               properties: {
-                paths: staticWebAppPaths
+                paths: containerAppPaths
                 backendAddressPool: {
-                  id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'swaBackendPool')
+                  id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'acaBackendPool')
                 }
                 backendHttpSettings: {
-                  id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'swaHttpsSettings')
+                  id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'acaHttpSettings')
                 }
               }
             }

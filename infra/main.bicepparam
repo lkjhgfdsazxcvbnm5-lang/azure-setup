@@ -20,6 +20,13 @@ param environmentName = 'prod'
 // リソース名の先頭に付ける短い識別子（2〜8文字の英小文字）
 param namePrefix = 'azsetup'
 
+// Container Apps（Laravel）へ振り分ける URL パス一覧
+// ※ これ以外のパス（ルート /*）はすべて Static Web Apps（Svelte）へ振り分けられます
+param containerAppPaths = [
+  '/api/*'
+  '/app/*'
+]
+
 // PostgreSQL 管理者ユーザー名
 param postgresAdminLogin = 'pgadmin'
 
