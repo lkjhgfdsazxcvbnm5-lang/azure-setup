@@ -9,6 +9,9 @@ param namePrefix string
 @description('Deployment environment name.')
 param environmentName string
 
+@description('Log retention period in days.')
+param retentionInDays int = 90
+
 @description('Tags applied to the Log Analytics workspace.')
 param tags object
 
@@ -20,7 +23,7 @@ resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2025-02-01' = {
     sku: {
       name: 'PerGB2018'
     }
-    retentionInDays: 30
+    retentionInDays: retentionInDays
   }
 }
 

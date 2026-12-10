@@ -54,22 +54,23 @@ resource postgresServer 'Microsoft.DBforPostgreSQL/flexibleServers@2025-08-01' =
   location: location
   tags: tags
   sku: {
-    name: 'Standard_B1ms'
-    tier: 'Burstable'
+    name: 'Standard_D2ds_v4'
+    tier: 'GeneralPurpose'
   }
   properties: {
     version: '16'
     administratorLogin: administratorLogin
     administratorLoginPassword: administratorPassword
     storage: {
-      storageSizeGB: 32
+      storageSizeGB: 64
+      autoGrow: 'Enabled'
     }
     backup: {
-      backupRetentionDays: 7
+      backupRetentionDays: 14
       geoRedundantBackup: 'Disabled'
     }
     highAvailability: {
-      mode: 'Disabled'
+      mode: 'ZoneRedundant'
     }
     network: {
       delegatedSubnetResourceId: postgresSubnetId

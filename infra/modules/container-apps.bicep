@@ -18,8 +18,14 @@ param infrastructureSubnetId string
 @description('Name of the existing Log Analytics workspace.')
 param logAnalyticsWorkspaceName string
 
-@description('Name of the existing Azure Container Registry.')
-param acrName string
+@description('Resource ID of the user-assigned managed identity.')
+param managedIdentityId string
+
+@description('Client ID of the user-assigned managed identity.')
+param managedIdentityClientId string
+
+@description('ACR login server hostname.')
+param acrLoginServer string
 
 @description('Container image to deploy.')
 param containerImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
@@ -33,18 +39,17 @@ param postgresDatabase string
 @description('PostgreSQL administrator login name.')
 param postgresAdminLogin string
 
-@description('PostgreSQL administrator password.')
-@secure()
-param postgresAdminPassword string
-
-@description('Name of the existing Redis cache.')
-param redisName string
+@description('Key Vault secret URI for the database password.')
+param dbPasswordSecretUri string
 
 @description('Redis cache hostname passed as environment config.')
 param redisHost string
 
 @description('Redis SSL port passed as environment config.')
 param redisPort int
+
+@description('Key Vault secret URI for the Redis password.')
+param redisPasswordSecretUri string
 
 @description('Storage account name passed as environment config.')
 param storageAccountName string
@@ -55,20 +60,11 @@ param blobEndpoint string
 @description('Default Blob container name passed as environment config.')
 param blobContainerName string
 
+@description('Key Vault secret URI for the Storage account key.')
+param storageKeySecretUri string
+
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2025-02-01' existing = {
   name: logAnalyticsWorkspaceName
-}
-
-resource acr 'Microsoft.ContainerRegistry/registries@2025-04-01' existing = {
-  name: acrName
-}
-
-resource redis 'Microsoft.Cache/redis@2024-11-01' existing = {
-  name: redisName
-}
-
-resource storageAccount 'Microsoft.Storage/storageAccounts@2025-01-01' existing = {
-  name: storageAccountName
 }
 
 resource managedEnvironment 'Microsoft.App/managedEnvironments@2025-01-01' = {
@@ -76,6 +72,7 @@ resource managedEnvironment 'Microsoft.App/managedEnvironments@2025-01-01' = {
   location: location
   tags: tags
   properties: {
+    zoneRedundant: true
     appLogsConfiguration: {
       destination: 'log-analytics'
       logAnalyticsConfiguration: {
@@ -95,7 +92,10 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
   location: location
   tags: tags
   identity: {
-    type: 'SystemAssigned'
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${managedIdentityId}': {}
+    }
   }
   properties: {
     managedEnvironmentId: managedEnvironment.id
@@ -108,27 +108,25 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
       }
       registries: [
         {
-          server: acr.properties.loginServer
-          username: acr.listCredentials().username
-          passwordSecretRef: 'acr-password'
+          server: acrLoginServer
+          identity: managedIdentityId
         }
       ]
       secrets: [
         {
-          name: 'acr-password'
-          value: acr.listCredentials().passwords[0].value
-        }
-        {
           name: 'db-password'
-          value: postgresAdminPassword
+          keyVaultUrl: dbPasswordSecretUri
+          identity: managedIdentityId
         }
         {
           name: 'redis-password'
-          value: redis.listKeys().primaryKey
+          keyVaultUrl: redisPasswordSecretUri
+          identity: managedIdentityId
         }
         {
           name: 'storage-key'
-          value: storageAccount.listKeys().keys[0].value
+          keyVaultUrl: storageKeySecretUri
+          identity: managedIdentityId
         }
       ]
     }
@@ -138,8 +136,8 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
           name: 'app'
           image: containerImage
           resources: {
-            cpu: json('0.25')
-            memory: '0.5Gi'
+            cpu: json('0.5')
+            memory: '1Gi'
           }
           env: [
             {
@@ -149,6 +147,10 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
             {
               name: 'LOG_CHANNEL'
               value: 'stderr'
+            }
+            {
+              name: 'AZURE_CLIENT_ID'
+              value: managedIdentityClientId
             }
             {
               name: 'DB_CONNECTION'
@@ -210,8 +212,8 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
         }
       ]
       scale: {
-        minReplicas: 0
-        maxReplicas: 2
+        minReplicas: 1
+        maxReplicas: 5
       }
     }
   }
@@ -222,4 +224,3 @@ output environmentName string = managedEnvironment.name
 output appId string = containerApp.id
 output appName string = containerApp.name
 output fqdn string = containerApp.properties.configuration.ingress.fqdn
-output principalId string = containerApp.identity.principalId

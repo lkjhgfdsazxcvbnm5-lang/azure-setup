@@ -2,7 +2,7 @@
 set -euo pipefail
 
 NAME_PREFIX="${1:-azsetup}"
-ENV_NAME="${2:-dev}"
+ENV_NAME="${2:-prod}"
 RG_NAME="rg-${NAME_PREFIX}-${ENV_NAME}"
 
 echo "=== Resource Group: ${RG_NAME} ==="

@@ -60,9 +60,12 @@ bash scripts/destroy.sh azsetup stg
 │       ├── acr.bicep
 │       ├── app-gateway.bicep
 │       ├── container-apps.bicep
+│       ├── identity.bicep
+│       ├── key-vault.bicep
 │       ├── log-analytics.bicep
 │       ├── network.bicep
 │       ├── postgresql.bicep
+│       ├── private-endpoint.bicep
 │       ├── redis.bicep
 │       ├── static-web-app.bicep
 │       └── storage.bicep

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 NAME_PREFIX="${1:-azsetup}"
-ENV_NAME="${2:-dev}"
+ENV_NAME="${2:-prod}"
 RG_NAME="rg-${NAME_PREFIX}-${ENV_NAME}"
 
 read -r -p "Delete resource group '${RG_NAME}' and all resources in it? [y/N]: " CONFIRM

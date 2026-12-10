@@ -18,6 +18,9 @@ param appGatewaySubnetId string
 @description('Backend FQDN of the Container App.')
 param backendFqdn string
 
+@description('Log Analytics workspace ID for diagnostic logs.')
+param logAnalyticsWorkspaceId string
+
 var appGwName = 'agw-${namePrefix}-${environmentName}'
 
 resource publicIp 'Microsoft.Network/publicIPAddresses@2026-03-01' = {
@@ -27,8 +30,36 @@ resource publicIp 'Microsoft.Network/publicIPAddresses@2026-03-01' = {
   sku: {
     name: 'Standard'
   }
+  zones: [
+    '1'
+    '2'
+    '3'
+  ]
   properties: {
     publicIPAllocationMethod: 'Static'
+  }
+}
+
+resource wafPolicy 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies@2026-03-01' = {
+  name: 'waf-${namePrefix}-${environmentName}'
+  location: location
+  tags: tags
+  properties: {
+    policySettings: {
+      state: 'Enabled'
+      mode: 'Prevention'
+      requestBodyCheck: true
+      maxRequestBodySizeInKb: 128
+      fileUploadLimitInMb: 100
+    }
+    managedRules: {
+      managedRuleSets: [
+        {
+          ruleSetType: 'OWASP'
+          ruleSetVersion: '3.2'
+        }
+      ]
+    }
   }
 }
 
@@ -36,14 +67,22 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
   name: appGwName
   location: location
   tags: tags
+  zones: [
+    '1'
+    '2'
+    '3'
+  ]
   properties: {
     sku: {
-      name: 'Standard_v2'
-      tier: 'Standard_v2'
+      name: 'WAF_v2'
+      tier: 'WAF_v2'
     }
     autoscaleConfiguration: {
-      minCapacity: 0
-      maxCapacity: 2
+      minCapacity: 1
+      maxCapacity: 5
+    }
+    firewallPolicy: {
+      id: wafPolicy.id
     }
     gatewayIPConfigurations: [
       {
@@ -128,6 +167,35 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
             id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'acaHttpSettings')
           }
         }
+      }
+    ]
+  }
+}
+
+#disable-next-line use-recent-api-versions
+resource diagnosticSettings 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: 'diag-${appGwName}'
+  scope: appGateway
+  properties: {
+    workspaceId: logAnalyticsWorkspaceId
+    logs: [
+      {
+        category: 'ApplicationGatewayAccessLog'
+        enabled: true
+      }
+      {
+        category: 'ApplicationGatewayPerformanceLog'
+        enabled: true
+      }
+      {
+        category: 'ApplicationGatewayFirewallLog'
+        enabled: true
+      }
+    ]
+    metrics: [
+      {
+        category: 'AllMetrics'
+        enabled: true
       }
     ]
   }

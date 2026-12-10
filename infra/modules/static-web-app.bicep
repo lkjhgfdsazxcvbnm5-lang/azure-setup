@@ -17,8 +17,8 @@ resource staticWebApp 'Microsoft.Web/staticSites@2025-03-01' = {
   location: location
   tags: tags
   sku: {
-    name: 'Free'
-    tier: 'Free'
+    name: 'Standard'
+    tier: 'Standard'
   }
   properties: {}
 }

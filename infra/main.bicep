@@ -12,7 +12,7 @@ param staticWebAppLocation string = 'eastasia'
   'stg'
   'prod'
 ])
-param environmentName string = 'dev'
+param environmentName string = 'prod'
 
 @description('Short lowercase prefix used for resource naming.')
 @minLength(2)
@@ -36,6 +36,17 @@ resource rg 'Microsoft.Resources/resourceGroups@2025-04-01' = {
   name: 'rg-${namePrefix}-${environmentName}'
   location: location
   tags: tags
+}
+
+module identity 'modules/identity.bicep' = {
+  name: 'id-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    namePrefix: namePrefix
+    environmentName: environmentName
+    tags: tags
+  }
 }
 
 module logAnalytics 'modules/log-analytics.bicep' = {
@@ -67,6 +78,24 @@ module storage 'modules/storage.bicep' = {
     location: location
     namePrefix: namePrefix
     tags: tags
+    managedIdentityPrincipalId: identity.outputs.principalId
+  }
+}
+
+module storagePrivateEndpoint 'modules/private-endpoint.bicep' = {
+  name: 'pe-blob-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    name: 'pe-blob-${namePrefix}-${environmentName}'
+    subnetId: network.outputs.privateEndpointSubnetId
+    vnetId: network.outputs.vnetId
+    targetResourceId: storage.outputs.id
+    groupIds: [
+      'blob'
+    ]
+    privateDnsZoneName: 'privatelink.blob.${environment().suffixes.storage}'
+    tags: tags
   }
 }
 
@@ -78,6 +107,7 @@ module acr 'modules/acr.bicep' = {
     namePrefix: namePrefix
     environmentName: environmentName
     tags: tags
+    managedIdentityPrincipalId: identity.outputs.principalId
   }
 }
 
@@ -118,6 +148,55 @@ module redis 'modules/redis.bicep' = {
   }
 }
 
+module redisPrivateEndpoint 'modules/private-endpoint.bicep' = {
+  name: 'pe-redis-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    name: 'pe-redis-${namePrefix}-${environmentName}'
+    subnetId: network.outputs.privateEndpointSubnetId
+    vnetId: network.outputs.vnetId
+    targetResourceId: redis.outputs.id
+    groupIds: [
+      'redisCache'
+    ]
+    privateDnsZoneName: 'privatelink.redis.cache.windows.net'
+    tags: tags
+  }
+}
+
+module keyVault 'modules/key-vault.bicep' = {
+  name: 'kv-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    namePrefix: namePrefix
+    environmentName: environmentName
+    tags: tags
+    managedIdentityPrincipalId: identity.outputs.principalId
+    postgresAdminPassword: postgresAdminPassword
+    redisName: redis.outputs.name
+    storageAccountName: storage.outputs.name
+  }
+}
+
+module keyVaultPrivateEndpoint 'modules/private-endpoint.bicep' = {
+  name: 'pe-kv-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    name: 'pe-kv-${namePrefix}-${environmentName}'
+    subnetId: network.outputs.privateEndpointSubnetId
+    vnetId: network.outputs.vnetId
+    targetResourceId: keyVault.outputs.id
+    groupIds: [
+      'vault'
+    ]
+    privateDnsZoneName: 'privatelink.vaultcore.azure.net'
+    tags: tags
+  }
+}
+
 module containerApps 'modules/container-apps.bicep' = {
   name: 'aca-${namePrefix}-${environmentName}'
   scope: rg
@@ -128,18 +207,26 @@ module containerApps 'modules/container-apps.bicep' = {
     tags: tags
     infrastructureSubnetId: network.outputs.containerAppsSubnetId
     logAnalyticsWorkspaceName: logAnalytics.outputs.name
-    acrName: acr.outputs.name
+    managedIdentityId: identity.outputs.id
+    managedIdentityClientId: identity.outputs.clientId
+    acrLoginServer: acr.outputs.loginServer
     postgresHost: postgresql.outputs.fqdn
     postgresDatabase: postgresql.outputs.databaseName
     postgresAdminLogin: postgresAdminLogin
-    postgresAdminPassword: postgresAdminPassword
-    redisName: redis.outputs.name
+    dbPasswordSecretUri: keyVault.outputs.dbCredSecretUri
     redisHost: redis.outputs.hostName
     redisPort: redis.outputs.sslPort
+    redisPasswordSecretUri: keyVault.outputs.redisCredSecretUri
     storageAccountName: storage.outputs.name
     blobEndpoint: storage.outputs.blobEndpoint
     blobContainerName: storage.outputs.containerName
+    storageKeySecretUri: keyVault.outputs.storageCredSecretUri
   }
+  dependsOn: [
+    storagePrivateEndpoint
+    redisPrivateEndpoint
+    keyVaultPrivateEndpoint
+  ]
 }
 
 module appGateway 'modules/app-gateway.bicep' = {
@@ -152,11 +239,14 @@ module appGateway 'modules/app-gateway.bicep' = {
     tags: tags
     appGatewaySubnetId: network.outputs.appGatewaySubnetId
     backendFqdn: containerApps.outputs.fqdn
+    logAnalyticsWorkspaceId: logAnalytics.outputs.id
   }
 }
 
 output resourceGroupName string = rg.name
+output managedIdentityName string = identity.outputs.name
 output logAnalyticsWorkspaceName string = logAnalytics.outputs.name
+output keyVaultName string = keyVault.outputs.name
 output acrName string = acr.outputs.name
 output acrLoginServer string = acr.outputs.loginServer
 output storageAccountName string = storage.outputs.name
