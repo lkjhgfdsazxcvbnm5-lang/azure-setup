@@ -128,8 +128,12 @@ module containerApps 'modules/container-apps.bicep' = {
     tags: tags
     infrastructureSubnetId: network.outputs.containerAppsSubnetId
     logAnalyticsWorkspaceName: logAnalytics.outputs.name
+    acrName: acr.outputs.name
     postgresHost: postgresql.outputs.fqdn
     postgresDatabase: postgresql.outputs.databaseName
+    postgresAdminLogin: postgresAdminLogin
+    postgresAdminPassword: postgresAdminPassword
+    redisName: redis.outputs.name
     redisHost: redis.outputs.hostName
     redisPort: redis.outputs.sslPort
     storageAccountName: storage.outputs.name

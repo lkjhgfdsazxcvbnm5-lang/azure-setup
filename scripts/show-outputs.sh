@@ -49,7 +49,6 @@ if [[ -n "$ACR_NAME" ]]; then
   echo "docker login ${ACR_SERVER} -u ${ACR_USER} -p '${ACR_PASS}'"
   echo "docker build -t ${ACR_SERVER}/laravel-app:latest ."
   echo "docker push ${ACR_SERVER}/laravel-app:latest"
-  echo "az containerapp registry set -n ${ACA_NAME:-ca-${NAME_PREFIX}-${ENV_NAME}} -g ${RG_NAME} --server ${ACR_SERVER} --username ${ACR_USER} --password '${ACR_PASS}'"
   echo "az containerapp update -n ${ACA_NAME:-ca-${NAME_PREFIX}-${ENV_NAME}} -g ${RG_NAME} --image ${ACR_SERVER}/laravel-app:latest"
 fi
 

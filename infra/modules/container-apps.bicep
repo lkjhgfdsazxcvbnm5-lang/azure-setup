@@ -18,6 +18,9 @@ param infrastructureSubnetId string
 @description('Name of the existing Log Analytics workspace.')
 param logAnalyticsWorkspaceName string
 
+@description('Name of the existing Azure Container Registry.')
+param acrName string
+
 @description('Container image to deploy.')
 param containerImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
@@ -26,6 +29,16 @@ param postgresHost string
 
 @description('PostgreSQL database name passed as environment config.')
 param postgresDatabase string
+
+@description('PostgreSQL administrator login name.')
+param postgresAdminLogin string
+
+@description('PostgreSQL administrator password.')
+@secure()
+param postgresAdminPassword string
+
+@description('Name of the existing Redis cache.')
+param redisName string
 
 @description('Redis cache hostname passed as environment config.')
 param redisHost string
@@ -44,6 +57,18 @@ param blobContainerName string
 
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2025-02-01' existing = {
   name: logAnalyticsWorkspaceName
+}
+
+resource acr 'Microsoft.ContainerRegistry/registries@2025-04-01' existing = {
+  name: acrName
+}
+
+resource redis 'Microsoft.Cache/redis@2024-11-01' existing = {
+  name: redisName
+}
+
+resource storageAccount 'Microsoft.Storage/storageAccounts@2025-01-01' existing = {
+  name: storageAccountName
 }
 
 resource managedEnvironment 'Microsoft.App/managedEnvironments@2025-01-01' = {
@@ -81,6 +106,31 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
         transport: 'http'
         allowInsecure: true
       }
+      registries: [
+        {
+          server: acr.properties.loginServer
+          username: acr.listCredentials().username
+          passwordSecretRef: 'acr-password'
+        }
+      ]
+      secrets: [
+        {
+          name: 'acr-password'
+          value: acr.listCredentials().passwords[0].value
+        }
+        {
+          name: 'db-password'
+          value: postgresAdminPassword
+        }
+        {
+          name: 'redis-password'
+          value: redis.listKeys().primaryKey
+        }
+        {
+          name: 'storage-key'
+          value: storageAccount.listKeys().keys[0].value
+        }
+      ]
     }
     template: {
       containers: [
@@ -117,6 +167,14 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
               value: postgresDatabase
             }
             {
+              name: 'DB_USERNAME'
+              value: postgresAdminLogin
+            }
+            {
+              name: 'DB_PASSWORD'
+              secretRef: 'db-password'
+            }
+            {
               name: 'REDIS_HOST'
               value: redisHost
             }
@@ -125,12 +183,20 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
               value: string(redisPort)
             }
             {
+              name: 'REDIS_PASSWORD'
+              secretRef: 'redis-password'
+            }
+            {
               name: 'REDIS_SCHEME'
               value: 'tls'
             }
             {
               name: 'AZURE_STORAGE_NAME'
               value: storageAccountName
+            }
+            {
+              name: 'AZURE_STORAGE_KEY'
+              secretRef: 'storage-key'
             }
             {
               name: 'AZURE_STORAGE_URL'
