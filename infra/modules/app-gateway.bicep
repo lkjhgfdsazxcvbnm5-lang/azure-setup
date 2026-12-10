@@ -1,21 +1,29 @@
 // =============================================================================
 // app-gateway.bicep — Azure Application Gateway (WAF_v2)（インターネット入口）
 // =============================================================================
-// 【役割】
-//   インターネットからのアクセスを最初に受け止め、WAF（Web Application Firewall）で
-//   SQL インジェクションや XSS などの攻撃をブロックした上で、URL のパスに応じて
-//   「Static Web Apps（Svelte）」と「Container Apps（Laravel）」へ振り分けます。
+// @summary インターネットからの HTTP リクエストを唯一受け止める Layer 7 ロードバランサー兼
+//          WAF（Web Application Firewall）を構築し、URL パスに応じて
+//          「Static Web Apps（Svelte）」と「Container Apps（Laravel）」へ振り分ける。
 //
-// 【パスベースルーティング設計】
-//   - デフォルト（/* ルート） → Static Web Apps（Svelte / Private Endpoint 経由・HTTPS 転送）
-//   - containerAppPaths       → Container Apps（Laravel / VNet 内部・HTTP 転送）
-//     ※ デフォルトは ['/api/*', '/app/*']。main.bicepparam から自由に追加・変更できます。
+// @see Azure Application Gateway とは:
+//      https://learn.microsoft.com/ja-jp/azure/application-gateway/overview
+// @see URL パス ベースのルーティングの概要:
+//      https://learn.microsoft.com/ja-jp/azure/application-gateway/url-route-overview
+// @see Azure WAF ポリシーの概要（OWASP ルールセット / Prevention モード）:
+//      https://learn.microsoft.com/ja-jp/azure/web-application-firewall/ag/policy-overview
 //
-// 【本番向けのポイント】
-//   - WAF_v2 + OWASP 3.2（Prevention モード）: 攻撃通信を検知だけでなく自動遮断
-//   - ゾーン冗長（zones: ['1', '2', '3']）   : 単一データセンター障害でも無停止
-//   - オートスケール（min 1 〜 max 5）       : アクセス急増に自動追従
-//   - 診断ログ転送                           : アクセスログ・WAF ログを Log Analytics へ送信
+// @note 【パスベースルーティングの仕組み】
+//       - デフォルト（/* ルート） → Static Web Apps（Svelte / HTTPS:443 / Private Endpoint 経由）
+//       - containerAppPaths 該当  → Container Apps（Laravel / HTTP:80 / VNet 内部）
+//         ※ デフォルトは ['/api/*', '/app/*']。infra/main.bicepparam から自由に変更可能。
+//       ※ パスベースルーティングでは元の URL パスがそのままバックエンドへ渡されるため、
+//         Laravel 側でも `/api/...` や `/app/...` のルート定義と一致させておくこと。
+//
+// @note 【本番向けの防御・可用性設定】
+//       - WAF_v2 + OWASP 3.2（Prevention モード）: SQLi / XSS 等の攻撃を自動ブロック
+//       - ゾーン冗長（zones: ['1', '2', '3']）   : 単一データセンター障害でも無停止継続
+//       - オートスケール（min 1 〜 max 5）       : トラフィック急増へ自動追従
+//       - 診断ログ転送                           : アクセス・パフォーマンス・WAF ログを Log Analytics へ集約
 // =============================================================================
 
 @description('Azure region for Application Gateway.')
@@ -54,7 +62,7 @@ var appGwName = 'agw-${namePrefix}-${environmentName}'
 
 // -----------------------------------------------------------------------------
 // 1. パブリック IP アドレス（静的・Standard・ゾーン冗長）
-//    Application Gateway v2 は Standard SKU の静的パブリック IP が必須です
+//    ※ Application Gateway v2 は Standard SKU の静的パブリック IP が仕様上必須
 // -----------------------------------------------------------------------------
 resource publicIp 'Microsoft.Network/publicIPAddresses@2026-03-01' = {
   name: 'pip-${appGwName}'
@@ -75,7 +83,8 @@ resource publicIp 'Microsoft.Network/publicIPAddresses@2026-03-01' = {
 
 // -----------------------------------------------------------------------------
 // 2. WAF ポリシー（Web Application Firewall）
-//    OWASP Core Rule Set 3.2 による標準的な Web 攻撃防御を有効化
+//    @see https://learn.microsoft.com/ja-jp/azure/web-application-firewall/ag/policy-overview
+//    OWASP Core Rule Set 3.2 を有効化し、攻撃通信を Prevention モードで自動遮断する
 // -----------------------------------------------------------------------------
 resource wafPolicy 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies@2026-03-01' = {
   name: 'waf-${namePrefix}-${environmentName}'
@@ -84,10 +93,11 @@ resource wafPolicy 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPo
   properties: {
     policySettings: {
       state: 'Enabled'
-      // 'Prevention' = 攻撃をブロック（誤検知の調査だけをしたい場合は 'Detection'）
+      // 'Prevention' = 攻撃を遮断（403） / 'Detection' = 遮断せずログ記録のみ（誤検知調査用）
       mode: 'Prevention'
       requestBodyCheck: true
       maxRequestBodySizeInKb: 128
+      // Laravel 経由のファイルアップロード上限（MB）
       fileUploadLimitInMb: 100
     }
     managedRules: {
@@ -121,16 +131,16 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
       name: 'WAF_v2'
       tier: 'WAF_v2'
     }
-    // 本番向けオートスケール設定（最小 1 インスタンス常駐、負荷に応じて最大 5）
+    // 本番向けオートスケール（最小 1 インスタンス常駐、負荷に応じて最大 5 まで自動拡張）
     autoscaleConfiguration: {
       minCapacity: 1
       maxCapacity: 5
     }
-    // 上記で定義した WAF ポリシーを適用
+    // 上記 WAF ポリシーをゲートウェイ全体へグローバル適用
     firewallPolicy: {
       id: wafPolicy.id
     }
-    // Application Gateway を配置する VNet 内サブネット（snet-appgw）
+    // Application Gateway を配置する専用サブネット（snet-appgw）
     gatewayIPConfigurations: [
       {
         name: 'appGwIpConfig'
@@ -141,7 +151,7 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
         }
       }
     ]
-    // 外部からのアクセスを受け付けるフロントエンド IP
+    // 外部リクエストの受け口となるフロントエンド IP 設定
     frontendIPConfigurations: [
       {
         name: 'appGwPublicFrontendIp'
@@ -153,7 +163,7 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
         }
       }
     ]
-    // 待ち受けポート（独自ドメイン＋SSL 証明書を用意したら 443 を追加して HTTPS 化します）
+    // 待ち受けポート（独自ドメイン＋SSL 証明書を用意したら 443 を追加して HTTPS 終端を有効化）
     frontendPorts: [
       {
         name: 'port_80'
@@ -185,7 +195,7 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
         }
       }
     ]
-    // バックエンドごとの通信ルール
+    // バックエンドごとの通信プロトコル・タイムアウト・Host ヘッダー設定
     backendHttpSettingsCollection: [
       {
         // Static Web Apps（Svelte）向け：HTTPS:443 が必須
@@ -194,7 +204,7 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
           port: 443
           protocol: 'Https'
           cookieBasedAffinity: 'Disabled'
-          // Static Web Apps は正規ホスト名での SNI / Host ヘッダーが必須
+          // Static Web Apps は正しい Host ヘッダー / SNI がないと 404/403 になるため true 必須
           pickHostNameFromBackendAddress: true
           requestTimeout: 30
         }
@@ -206,7 +216,7 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
           port: 80
           protocol: 'Http'
           cookieBasedAffinity: 'Disabled'
-          // Container Apps は Host ヘッダーでアプリを振り分けるため true が必須
+          // Container Apps は Host ヘッダーで内部ルーティングするため true 必須
           pickHostNameFromBackendAddress: true
           requestTimeout: 30
         }
@@ -227,11 +237,13 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
         }
       }
     ]
-    // パスに応じた振り分けマップ（デフォルトは Svelte、containerAppPaths 該当時は Laravel）
+    // URL パスに応じた振り分けマップ
+    // @see https://learn.microsoft.com/ja-jp/azure/application-gateway/url-route-overview
     urlPathMaps: [
       {
         name: 'appUrlPathMap'
         properties: {
+          // どの pathRules にも一致しないリクエスト（/*）は Static Web Apps（Svelte）へ転送
           defaultBackendAddressPool: {
             id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'swaBackendPool')
           }
@@ -240,6 +252,7 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
           }
           pathRules: [
             {
+              // containerAppPaths（/api/*, /app/* 等）に一致するリクエストは Container Apps（Laravel）へ転送
               name: 'containerAppRule'
               properties: {
                 paths: containerAppPaths

@@ -1,9 +1,13 @@
 // =============================================================================
 // main.bicepparam — 環境パラメータ設定ファイル
 // =============================================================================
-// main.bicep（設計図）に渡す具体的な設定値だけをここに分離しています。
-// デプロイ前に PostgreSQL 管理者パスワードを環境変数へセットしてから実行してください。
-//   例: export POSTGRES_ADMIN_PASSWORD='YourStrongPassword123!'
+// @summary infra/main.bicep（設計図）に渡す具体的な設定値だけをここに分離する。
+//          デプロイや What-If の前に PostgreSQL 管理者パスワードを環境変数へセットすること。
+//            例: export POSTGRES_ADMIN_PASSWORD='YourStrongPassword123!'
+//
+// @see infra/main.bicep
+// @see Application Gateway URL パスベースルーティング:
+//      https://learn.microsoft.com/ja-jp/azure/application-gateway/url-route-overview
 // =============================================================================
 
 using './main.bicep'
@@ -11,17 +15,18 @@ using './main.bicep'
 // 主なリソースを配置するリージョン（東日本）
 param location = 'japaneast'
 
-// Static Web Apps 用リージョン（japaneast 非対応のため東アジア）
+// Static Web Apps 用リージョン（japaneast 非対応のため最寄りの東アジアを指定）
 param staticWebAppLocation = 'eastasia'
 
-// 環境名（リソース名・タグに反映されます）
+// 環境名（リソース名・タグへ自動反映される）
 param environmentName = 'prod'
 
-// リソース名の先頭に付ける短い識別子（2〜8文字の英小文字）
+// リソース名の先頭に付ける短い識別子（2〜8 文字の英小文字）
 param namePrefix = 'azsetup'
 
 // Container Apps（Laravel）へ振り分ける URL パス一覧
-// ※ これ以外のパス（ルート /*）はすべて Static Web Apps（Svelte）へ振り分けられます
+// ※ ここに列挙したパスは Laravel（HTTP:80）へ、それ以外のすべてのパス（/*）は
+//   Static Web Apps（Svelte / HTTPS:443）へ自動振り分けされる
 param containerAppPaths = [
   '/api/*'
   '/app/*'

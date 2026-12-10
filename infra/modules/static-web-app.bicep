@@ -1,18 +1,24 @@
 // =============================================================================
-// static-web-app.bicep — Azure Static Web Apps（静的フロントエンド配信）
+// static-web-app.bicep — Azure Static Web Apps（Svelte フロントエンド配信）
 // =============================================================================
-// 【役割】
-//   React / Vue などの静的フロントエンドや静的アセットを配信するマネージドサービスです。
+// @summary Svelte でビルドした静的フロントエンドを配信する Static Web Apps を作成する。
+//          Application Gateway (WAF_v2) のルート（/*）配下に配置し、直接アクセスを遮断する。
 //
-// 【本番向けの閉域化設定】
-//   - Standard プラン + publicNetworkAccess: 'Disabled'
-//     インターネットからの直接アクセス（*.azurestaticapps.net）を遮断し、
-//     VNet 内の Private Endpoint 経由で Application Gateway (WAF_v2) 配下から
-//     配信する完全閉域構成にします。
+// @see Azure Static Web Apps でのプライベート エンドポイントの構成:
+//      https://learn.microsoft.com/ja-jp/azure/static-web-apps/private-endpoint
+// @see プライベート DNS ゾーン値（staticSites / privatelink.azurestaticapps.net）:
+//      https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
 //
-// 【リージョンの注意点】
-//   Static Web Apps は japaneast（東日本）リージョンに非対応のため、
-//   日本から最も近い対応リージョンである eastasia（東アジア）をデフォルトにしています。
+// @note 【閉域化（Private Endpoint）の挙動と注意点】
+//       - Standard プラン必須（Free プランでは Private Endpoint を構成できない）
+//       - publicNetworkAccess: 'Disabled' + Private Endpoint を構成すると、
+//         インターネットから *.azurestaticapps.net へ直接アクセスしても 403 になる
+//       - Application Gateway からは HTTPS（443）+ 正しい Host ヘッダーで通信する必要がある
+//       - Private Endpoint 有効時は VNet リージョン経由の配信となる（グローバル CDN 配信は無効化）
+//
+// @note 【リージョン制約】
+//       Static Web Apps のリソース配置は japaneast 非対応のため eastasia を使用。
+//       Private Endpoint 自体は VNet と同じ japaneast に作成するため通信に問題はない。
 // =============================================================================
 
 @description('Azure region for Static Web Apps (japaneast is not supported; use eastasia, westus2, etc.).')
@@ -29,24 +35,26 @@ param environmentName string
 @description('Tags applied to the Static Web App.')
 param tags object
 
+// -----------------------------------------------------------------------------
 // Static Web Apps 本体
 // 命名規則（CAF）: stapp-<prefix>-<env>
+// -----------------------------------------------------------------------------
 resource staticWebApp 'Microsoft.Web/staticSites@2025-03-01' = {
   name: 'stapp-${namePrefix}-${environmentName}'
   location: location
   tags: tags
   sku: {
-    // Private Endpoint 対応のため Standard プランを使用（Free プランは閉域化不可）
+    // 本番向けの Standard プラン（Private Endpoint・SLA・カスタムドメイン対応）
     name: 'Standard'
     tier: 'Standard'
   }
   properties: {
-    // 外部からの直アクセスを禁止し、Application Gateway → Private Endpoint 経由のみ許可
+    // インターネットからの直接アクセスを完全遮断（AppGW → Private Endpoint 経由のみ許可）
     publicNetworkAccess: 'Disabled'
   }
 }
 
-// defaultHostname は AppGW のバックエンド設定および Private DNS で使用するホスト名
+// defaultHostname（例: xxxx.azurestaticapps.net）は AppGW のバックエンド FQDN として使用
 output id string = staticWebApp.id
 output name string = staticWebApp.name
 output defaultHostname string = staticWebApp.properties.defaultHostname

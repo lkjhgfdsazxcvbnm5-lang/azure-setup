@@ -1,18 +1,29 @@
 // =============================================================================
 // network.bicep — Virtual Network（仮想ネットワーク）& NSG（通信制御）
 // =============================================================================
-// 【役割】
-//   システム全体のプライベートネットワーク（10.0.0.0/16）と、
-//   役割ごとに分離した 4 つのサブネット・NSG（ファイアウォール）を構築します。
+// @summary システム全体を収容する VNet（10.0.0.0/16）と、役割ごとに分離した
+//          4 つのサブネット・3 つの NSG（サブネット単位のファイアウォール）を構築する。
 //
-// 【サブネット設計（IP 帯の割り当て）】
-//   1. snet-appgw (10.0.0.0/24) : 入口（Application Gateway 専用）
-//   2. snet-aca   (10.0.2.0/23) : アプリ層（Container Apps 環境用・最低 /23 以上が推奨）
-//   3. snet-db    (10.0.4.0/24) : DB 層（PostgreSQL Flexible Server 委任専用）
-//   4. snet-pe    (10.0.5.0/24) : Private Endpoint 専用（Blob / Redis / Key Vault）
+// @see Application Gateway の概要とネットワーク要件:
+//      https://learn.microsoft.com/ja-jp/azure/application-gateway/overview
+// @see PostgreSQL Flexible Server の VNet 統合（サブネット委任）:
+//      https://learn.microsoft.com/ja-jp/azure/postgresql/network/concepts-networking-private
+// @see Private Endpoint とネットワークポリシー:
+//      https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-overview
 //
-// 【通信の流れ（多層防御）】
-//   Internet → [snet-appgw (80/443)] → [snet-aca (80/443)] → [snet-db (5432)] / [snet-pe]
+// @note 【サブネット設計（IP アドレス割り当て）】
+//       | サブネット名  | CIDR         | 利用可能 IP | 用途・制約 |
+//       | snet-appgw   | 10.0.0.0/24  | 251         | Application Gateway 専用（他リソース混在不可） |
+//       | snet-aca     | 10.0.2.0/23  | 507         | Container Apps 委任専用（ゾーン冗長では /23 以上必須） |
+//       | snet-db      | 10.0.4.0/24  | 251         | PostgreSQL Flexible Server 委任専用 |
+//       | snet-pe      | 10.0.5.0/24  | 251         | Private Endpoint 専用（Blob / Redis / Key Vault / SWA） |
+//
+// @note 【多層防御の通信経路】
+//       Internet → [snet-appgw (80/443)]
+//                     ├─► [snet-pe]  (Static Web Apps / HTTPS:443)
+//                     └─► [snet-aca (80/443)]
+//                            ├─► [snet-db (5432)] (PostgreSQL)
+//                            └─► [snet-pe]        (Redis:6380 / Blob:443 / Key Vault:443)
 // =============================================================================
 
 @description('Azure region for the virtual network and NSGs.')
@@ -31,8 +42,8 @@ param tags object
 
 // -----------------------------------------------------------------------------
 // 1. Application Gateway サブネット用 NSG
-//    ※ AppGW v2 は Azure 基盤からの管理通信（GatewayManager: 65200-65535）と
-//      AzureLoadBalancer を必ず許可しないと正常稼働しません。
+//    ※ Application Gateway v2 は Azure 基盤からの管理通信（GatewayManager: 65200-65535）
+//      と AzureLoadBalancer を許可しないとデプロイ・ヘルスチェックが失敗するため必須。
 // -----------------------------------------------------------------------------
 resource nsgAppGw 'Microsoft.Network/networkSecurityGroups@2026-03-01' = {
   name: 'nsg-appgw-${namePrefix}-${environmentName}'
@@ -41,7 +52,7 @@ resource nsgAppGw 'Microsoft.Network/networkSecurityGroups@2026-03-01' = {
   properties: {
     securityRules: [
       {
-        // Azure Application Gateway v2 の死活監視・管理用（必須ルール）
+        // 【必須】Azure プラットフォームによる AppGW v2 の死活監視・設定同期ポート
         name: 'AllowGatewayManager'
         properties: {
           priority: 100
@@ -55,7 +66,7 @@ resource nsgAppGw 'Microsoft.Network/networkSecurityGroups@2026-03-01' = {
         }
       }
       {
-        // インターネットからの HTTP（80）アクセス許可
+        // インターネットからの HTTP（80）リクエストを許可
         name: 'AllowHttpInbound'
         properties: {
           priority: 110
@@ -69,7 +80,7 @@ resource nsgAppGw 'Microsoft.Network/networkSecurityGroups@2026-03-01' = {
         }
       }
       {
-        // インターネットからの HTTPS（443）アクセス許可（将来の SSL 証明書設定に備えて開放）
+        // インターネットからの HTTPS（443）リクエストを許可（将来の SSL 証明書設定に備える）
         name: 'AllowHttpsInbound'
         properties: {
           priority: 120
@@ -83,7 +94,7 @@ resource nsgAppGw 'Microsoft.Network/networkSecurityGroups@2026-03-01' = {
         }
       }
       {
-        // Azure 標準ロードバランサーからのヘルスプローブ許可（必須ルール）
+        // 【必須】Azure Load Balancer 基盤からのヘルスプローブを許可
         name: 'AllowAzureLoadBalancer'
         properties: {
           priority: 130
@@ -102,7 +113,7 @@ resource nsgAppGw 'Microsoft.Network/networkSecurityGroups@2026-03-01' = {
 
 // -----------------------------------------------------------------------------
 // 2. Container Apps サブネット用 NSG
-//    Application Gateway サブネット（10.0.0.0/24）からの HTTP/HTTPS のみ許可
+//    入口の Application Gateway サブネット（10.0.0.0/24）からの HTTP/HTTPS のみ許可
 // -----------------------------------------------------------------------------
 resource nsgAca 'Microsoft.Network/networkSecurityGroups@2026-03-01' = {
   name: 'nsg-aca-${namePrefix}-${environmentName}'
@@ -132,7 +143,7 @@ resource nsgAca 'Microsoft.Network/networkSecurityGroups@2026-03-01' = {
 
 // -----------------------------------------------------------------------------
 // 3. PostgreSQL サブネット用 NSG
-//    Container Apps サブネット（10.0.2.0/23）からの PostgreSQL（5432）のみ許可
+//    Container Apps サブネット（10.0.2.0/23）からの PostgreSQL（5432）通信のみ許可
 // -----------------------------------------------------------------------------
 resource nsgDb 'Microsoft.Network/networkSecurityGroups@2026-03-01' = {
   name: 'nsg-db-${namePrefix}-${environmentName}'
@@ -172,7 +183,7 @@ resource vnet 'Microsoft.Network/virtualNetworks@2026-03-01' = {
     }
     subnets: [
       {
-        // Application Gateway 専用サブネット（他のリソースと混在不可）
+        // Application Gateway 専用サブネット（他の種類のリソースと混在不可）
         name: 'snet-appgw'
         properties: {
           addressPrefix: '10.0.0.0/24'
@@ -182,7 +193,8 @@ resource vnet 'Microsoft.Network/virtualNetworks@2026-03-01' = {
         }
       }
       {
-        // Container Apps 環境専用サブネット（委任により他リソースとの混在を防止）
+        // Container Apps 専用サブネット（Microsoft.App/environments へ委任）
+        // ※ ゾーン冗長（zoneRedundant: true）を有効にするため /23 以上のサイズを確保
         name: 'snet-aca'
         properties: {
           addressPrefix: '10.0.2.0/23'
@@ -218,7 +230,7 @@ resource vnet 'Microsoft.Network/virtualNetworks@2026-03-01' = {
         }
       }
       {
-        // Private Endpoint 専用サブネット（Blob / Redis / Key Vault のプライベート IP を配置）
+        // Private Endpoint 専用サブネット（Blob / Redis / Key Vault / Static Web Apps の NIC を配置）
         name: 'snet-pe'
         properties: {
           addressPrefix: '10.0.5.0/24'

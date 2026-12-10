@@ -1,19 +1,32 @@
 // =============================================================================
 // container-apps.bicep — Azure Container Apps（Apache + PHP + Laravel 実行基盤）
 // =============================================================================
-// 【役割】
-//   Docker コンテナ（Apache + PHP + Laravel を想定）をサーバーレスで動かす
-//   「Container Apps 環境（箱）」と「Container App 本体」を構築します。
+// @summary Docker コンテナ（Apache + PHP + Laravel）を実行する「Container Apps 環境」と
+//          「Container App 本体」を VNet 内部限定・ゾーン冗長で構築し、
+//          Key Vault 参照シークレットと Laravel 標準環境変数を自動注入する。
 //
-// 【本番向けのポイント】
-//   1. 内部限定（internal: true）
-//      インターネットから直接アクセスできず、必ず Application Gateway (WAF) 経由で受ける設計です。
-//   2. ゾーン冗長（zoneRedundant: true）& 最小レプリカ 1
-//      複数データセンターに分散し、コールドスタートによる初回遅延を防ぎます。
-//   3. パスワードレス ACR 連携 & Key Vault シークレット参照
-//      - registries : Managed Identity で ACR からイメージを自動 Pull
-//      - secrets    : Key Vault の URI を参照して DB / Redis / Storage のパスワードを取得
-//      - env        : Laravel がそのまま読める標準環境変数名で自動注入
+// @see Azure Container Apps でシークレットを管理する（Key Vault 参照）:
+//      https://learn.microsoft.com/ja-jp/azure/container-apps/manage-secrets
+// @see Azure Container Apps で環境変数を管理する:
+//      https://learn.microsoft.com/ja-jp/azure/container-apps/environment-variables
+// @see Azure Container Apps のコンテナー設定（ACR レジストリ連携）:
+//      https://learn.microsoft.com/ja-jp/azure/container-apps/containers
+//
+// @note 【本番向けのポイント】
+//       1. 内部限定（internal: true）
+//          インターネットから直接到達できず、Application Gateway (WAF_v2) 経由の
+//          containerAppPaths（/api/*, /app/* 等）のみを受け付ける。
+//       2. ゾーン冗長（zoneRedundant: true）& minReplicas: 1
+//          3 ゾーン分散による可用性確保＋常時 1 台待機でコールドスタート遅延を防ぐ。
+//       3. パスワードレス ACR Pull & Key Vault URI 参照
+//          - registries: User-Assigned Managed Identity（AcrPull 権限）でイメージ取得
+//          - secrets   : Key Vault URI 参照（Managed Identity で実行時に安全取得）
+//          - env       : Laravel 標準変数名（DB_* / REDIS_* / AZURE_STORAGE_*）で自動注入
+//
+// @note 【初回デプロイから自作イメージへの切り替え手順】
+//       1) Bicep デプロイ時は仮イメージ（containerapps-helloworld）で起動成功させる
+//       2) `bash scripts/show-outputs.sh` で ACR 情報を確認し、Laravel イメージを docker push
+//       3) `az containerapp update` でイメージを差し替えると、最初から環境変数が揃った状態で起動する
 // =============================================================================
 
 @description('Azure region for Container Apps.')
@@ -46,8 +59,8 @@ param managedIdentityClientId string
 param acrLoginServer string
 
 @description('Container image to deploy.')
-// 初回デプロイ時に ACR が空でも失敗しないよう、Microsoft 公式テストイメージを仮指定
-// ※ 自作の Laravel イメージを ACR へ push 後、az containerapp update で差し替えます
+// 初回デプロイ時に ACR が空でも失敗しないよう Microsoft 公式テストイメージ（linux/amd64）を指定
+// ※ Container Apps は linux/amd64（x86_64）イメージが必須（ARM64 環境でビルドする場合は --platform linux/amd64）
 param containerImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
 @description('PostgreSQL server FQDN passed as environment config.')
@@ -90,17 +103,17 @@ resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2025-02-01' exis
 
 // -----------------------------------------------------------------------------
 // 1. Container Apps 環境（Managed Environment）
-//    複数のコンテナアプリを収容する共通基盤（ネットワーク・ログ設定をここで持つ）
+//    ネットワーク境界・ゾーン冗長・ログ転送先を管理する共通土台
 // -----------------------------------------------------------------------------
 resource managedEnvironment 'Microsoft.App/managedEnvironments@2025-01-01' = {
   name: 'cae-${namePrefix}-${environmentName}'
   location: location
   tags: tags
   properties: {
-    // 本番向け：可用性ゾーンを跨いで冗長配置（snet-aca が /23 以上である必要あり）
+    // 複数可用性ゾーンへ分散配置（前提: snet-aca サブネットが /23 以上であること）
     zoneRedundant: true
     appLogsConfiguration: {
-      // コンテナの標準出力・標準エラー出力をすべて Log Analytics へ自動転送
+      // コンテナの stdout / stderr をすべて Log Analytics（ContainerAppConsoleLogs_CL）へ自動収集
       destination: 'log-analytics'
       logAnalyticsConfiguration: {
         customerId: logAnalytics.properties.customerId
@@ -109,20 +122,20 @@ resource managedEnvironment 'Microsoft.App/managedEnvironments@2025-01-01' = {
     }
     vnetConfiguration: {
       infrastructureSubnetId: infrastructureSubnetId
-      // true にすると VNet 内部のみに公開され、直接インターネットからは到達不可になる
+      // true にすると VNet 内部ロードバランサーのみが作成され、パブリック IP を持たない
       internal: true
     }
   }
 }
 
 // -----------------------------------------------------------------------------
-// 2. Container App 本体（Laravel コンテナの実行定義）
+// 2. Container App 本体（Apache + PHP + Laravel コンテナ定義）
 // -----------------------------------------------------------------------------
 resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
   name: 'ca-${namePrefix}-${environmentName}'
   location: location
   tags: tags
-  // 先に作成・RBAC 付与しておいた User-Assigned Managed Identity を割り当て
+  // 先行作成＆RBAC 付与済みの User-Assigned Managed Identity を割り当て
   identity: {
     type: 'UserAssigned'
     userAssignedIdentities: {
@@ -133,23 +146,24 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
     managedEnvironmentId: managedEnvironment.id
     configuration: {
       ingress: {
-        // 環境自体が internal: true のため、ここでの external: true は
-        // 「VNet 内の Application Gateway からの HTTP 受信を許可する」意味になります
+        // 環境が internal: true のため、ここでの external: true は
+        // 「VNet 内の Application Gateway からの HTTP 受信を許可する」という意味になる
         external: true
-        // Apache (Laravel) コンテナが待ち受けるポート番号
+        // Apache コンテナが Listen するポート番号（Nginx 等に変える場合はここを合わせる）
         targetPort: 80
         transport: 'http'
-        // VNet 内部の AppGW → Container Apps 間は HTTP 通信を許可
+        // VNet 内部の AppGW → Container Apps 間通信のため HTTP を許可
         allowInsecure: true
       }
-      // 自作イメージ置き場（ACR）の登録：Managed Identity でパスワードレス Pull
+      // ACR との連携：Managed Identity（AcrPull）によりパスワードレスでイメージを Pull
       registries: [
         {
           server: acrLoginServer
           identity: managedIdentityId
         }
       ]
-      // Key Vault のシークレット URI を参照（平文パスワードを Container Apps 側に持たない）
+      // Key Vault シークレット参照（@see https://learn.microsoft.com/ja-jp/azure/container-apps/manage-secrets）
+      // Container Apps 側に平文パスワードを持たず、起動時に Key Vault から安全に解決する
       secrets: [
         {
           name: 'db-password'
@@ -174,28 +188,28 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
           name: 'app'
           image: containerImage
           resources: {
-            // 1 コンテナあたりのスペック（本番最小構成の目安）
+            // 1 レプリカあたりの CPU / メモリ（Laravel + Apache の本番最小目安）
             cpu: json('0.5')
             memory: '1Gi'
           }
           // Laravel の .env と同じ変数名で自動注入
-          // イメージを差し替えるだけで DB / Redis / Blob Storage と即連携できます
+          // 秘密値は value ではなく secretRef で上記 secrets を参照する
           env: [
             {
               name: 'APP_ENV'
               value: environmentName
             }
             {
-              // Laravel のログを標準エラー出力へ流し、Log Analytics で検索できるようにする
+              // Laravel のログを stderr へ出力し、Log Analytics へ自動転送させる
               name: 'LOG_CHANNEL'
               value: 'stderr'
             }
             {
-              // Azure SDK を使う場合に Managed Identity を自動認識させるための ID
+              // Azure SDK（DefaultAzureCredential）が User-Assigned Managed Identity を自動認識するための ID
               name: 'AZURE_CLIENT_ID'
               value: managedIdentityClientId
             }
-            // --- PostgreSQL 接続情報 ---
+            // --- PostgreSQL 接続設定（Private DNS 経由で snet-db へ閉域接続） ---
             {
               name: 'DB_CONNECTION'
               value: 'pgsql'
@@ -217,11 +231,10 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
               value: postgresAdminLogin
             }
             {
-              // Key Vault 参照の secretRef 経由で安全に注入
               name: 'DB_PASSWORD'
               secretRef: 'db-password'
             }
-            // --- Redis 接続情報（TLS 6380 ポート） ---
+            // --- Redis 接続設定（Private Endpoint 経由・TLS 6380 ポート） ---
             {
               name: 'REDIS_HOST'
               value: redisHost
@@ -238,7 +251,7 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
               name: 'REDIS_SCHEME'
               value: 'tls'
             }
-            // --- Azure Blob Storage 接続情報 ---
+            // --- Azure Blob Storage 接続設定（Private Endpoint 経由） ---
             {
               name: 'AZURE_STORAGE_NAME'
               value: storageAccountName
@@ -258,7 +271,7 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
           ]
         }
       ]
-      // オートスケール設定：常時 1 台以上待機し、負荷に応じて最大 5 台まで自動拡張
+      // オートスケール設定：常時 1 台待機（コールドスタート防止）、負荷に応じて最大 5 台まで自動拡張
       scale: {
         minReplicas: 1
         maxReplicas: 5
@@ -271,5 +284,5 @@ output environmentId string = managedEnvironment.id
 output environmentName string = managedEnvironment.name
 output appId string = containerApp.id
 output appName string = containerApp.name
-// Application Gateway のバックエンド送信先として渡す内部 FQDN
+// Application Gateway のバックエンドプールへ渡す内部 FQDN
 output fqdn string = containerApp.properties.configuration.ingress.fqdn
