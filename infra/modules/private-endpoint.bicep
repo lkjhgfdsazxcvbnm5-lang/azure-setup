@@ -24,22 +24,22 @@
 //       接続先リソース（例: eastasia の Static Web Apps）は別リージョンでも接続可能。
 // =============================================================================
 
-@description('Azure region for the private endpoint.')
+@description('Private Endpoint の配置先リージョン。')
 param location string
 
-@description('Name of the private endpoint resource.')
+@description('Private Endpoint のリソース名。')
 param name string
 
-@description('Subnet ID dedicated to private endpoints.')
+@description('Private Endpoint 専用サブネットのリソース ID。')
 param subnetId string
 
-@description('Virtual network ID to link with the private DNS zone.')
+@description('Private DNS ゾーンとリンクする仮想ネットワークのリソース ID。')
 param vnetId string
 
-@description('Target Azure resource ID to connect privately.')
+@description('閉域接続先となる Azure リソースの ID。')
 param targetResourceId string
 
-@description('Sub-resource group IDs (e.g. blob, redisCache, vault, staticSites).')
+@description('接続対象のサブリソースグループ ID 一覧（例: blob / redisCache / vault / staticSites）。')
 // サービスごとに Azure で厳密に定められたサブリソース名を指定する
 // - Blob Storage   : ['blob']
 // - Redis          : ['redisCache']
@@ -47,11 +47,11 @@ param targetResourceId string
 // - Static Web Apps: ['staticSites']
 param groupIds array
 
-@description('Private DNS zone name (e.g. privatelink.blob.core.windows.net).')
+@description('Private DNS ゾーン名（例: privatelink.blob.core.windows.net）。')
 // @see https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
 param privateDnsZoneName string
 
-@description('Tags applied to private endpoint resources.')
+@description('Private Endpoint 関連リソースに付与するタグ。')
 param tags object
 
 // -----------------------------------------------------------------------------

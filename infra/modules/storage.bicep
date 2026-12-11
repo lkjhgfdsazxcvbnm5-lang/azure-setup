@@ -20,22 +20,22 @@
 //         → アクセスキー方式（Key Vault 経由）だけでなく、将来の完全キーレス接続にも対応
 // =============================================================================
 
-@description('Azure region for the storage account.')
+@description('ストレージアカウントの配置先リージョン。')
 param location string
 
-@description('Short prefix used to construct the globally unique storage account name.')
+@description('グローバル一意なストレージアカウント名を生成するための短いプレフィックス。')
 @minLength(2)
 @maxLength(8)
 param namePrefix string
 
-@description('Tags applied to the storage account.')
+@description('ストレージアカウントに付与するタグ。')
 param tags object
 
-@description('Name of the default Blob container.')
+@description('初期作成する Blob コンテナー名。')
 // Laravel 側の AZURE_STORAGE_CONTAINER 環境変数と自動で一致させる
 param containerName string = 'uploads'
 
-@description('Storage account SKU name (Standard_ZRS for prod, Standard_LRS for dev).')
+@description('ストレージアカウントの SKU 名（本番は Standard_ZRS、検証は Standard_LRS 推奨）。')
 @allowed([
   'Standard_LRS'
   'Standard_ZRS'
@@ -43,7 +43,7 @@ param containerName string = 'uploads'
 ])
 param skuName string = 'Standard_ZRS'
 
-@description('Principal ID granted Storage Blob Data Contributor role.')
+@description('Storage Blob Data Contributor ロールを付与するプリンシパル ID。')
 param managedIdentityPrincipalId string
 
 // Storage Account 名は「英小文字と数字のみ・3〜24 文字・Azure 全体でグローバル一意」の制約あり

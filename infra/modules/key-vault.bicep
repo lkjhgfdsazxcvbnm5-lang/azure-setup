@@ -24,31 +24,31 @@
 //       本テンプレートでは uniqueString(resourceGroup().id) を使うため別 RG なら衝突しない。
 // =============================================================================
 
-@description('Azure region for Key Vault.')
+@description('Key Vault の配置先リージョン。')
 param location string
 
-@description('Short lowercase prefix used for resource naming.')
+@description('リソース命名に使用する短い英小文字プレフィックス（2〜8 文字）。')
 @minLength(2)
 @maxLength(8)
 param namePrefix string
 
-@description('Deployment environment name.')
+@description('デプロイ先の環境名（dev / stg / prod）。')
 param environmentName string
 
-@description('Tags applied to Key Vault.')
+@description('Key Vault に付与するタグ。')
 param tags object
 
-@description('Principal ID granted Key Vault Secrets User role.')
+@description('Key Vault Secrets User ロールを付与するプリンシパル ID。')
 param managedIdentityPrincipalId string
 
-@description('PostgreSQL administrator password to store as secret.')
+@description('シークレットとして登録する PostgreSQL 管理者パスワード。')
 @secure()
 param postgresAdminPassword string
 
-@description('Existing Redis cache name to read primary key.')
+@description('プライマリキーを取得する既存の Redis リソース名。')
 param redisName string
 
-@description('Existing Storage account name to read primary key.')
+@description('アクセスキーを取得する既存のストレージアカウント名。')
 param storageAccountName string
 
 // Key Vault 名は「3〜24 文字・英数字とハイフン・Azure 全体でグローバル一意」

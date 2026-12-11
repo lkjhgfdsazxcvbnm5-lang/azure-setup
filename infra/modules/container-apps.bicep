@@ -29,88 +29,88 @@
 //       3) `az containerapp update` でイメージを差し替えると、最初から環境変数が揃った状態で起動する
 // =============================================================================
 
-@description('Azure region for Container Apps.')
+@description('Container Apps の配置先リージョン。')
 param location string
 
-@description('Short lowercase prefix used for resource naming.')
+@description('リソース命名に使用する短い英小文字プレフィックス（2〜8 文字）。')
 @minLength(2)
 @maxLength(8)
 param namePrefix string
 
-@description('Deployment environment name.')
+@description('デプロイ先の環境名（dev / stg / prod）。')
 param environmentName string
 
-@description('Tags applied to Container Apps resources.')
+@description('Container Apps 関連リソースに付与するタグ。')
 param tags object
 
-@description('Delegated subnet ID for the Container Apps environment.')
+@description('Container Apps 環境へ委任するサブネット ID。')
 param infrastructureSubnetId string
 
-@description('Name of the existing Log Analytics workspace.')
+@description('ログ転送先となる既存の Log Analytics ワークスペース名。')
 param logAnalyticsWorkspaceName string
 
-@description('Resource ID of the user-assigned managed identity.')
+@description('ユーザー割り当てマネージド ID のリソース ID。')
 param managedIdentityId string
 
-@description('Client ID of the user-assigned managed identity.')
+@description('ユーザー割り当てマネージド ID のクライアント ID。')
 param managedIdentityClientId string
 
-@description('ACR login server hostname.')
+@description('ACR のログインサーバーホスト名。')
 param acrLoginServer string
 
-@description('Container image to deploy.')
+@description('初期デプロイするコンテナイメージ名。')
 // 初回デプロイ時に ACR が空でも失敗しないよう Microsoft 公式テストイメージ（linux/amd64）を指定
 // ※ Container Apps は linux/amd64（x86_64）イメージが必須（ARM64 環境でビルドする場合は --platform linux/amd64）
 param containerImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
-@description('Enable zone redundancy for the Container Apps environment.')
+@description('Container Apps 環境のゾーン冗長を有効にするかどうか。')
 param zoneRedundant bool = true
 
-@description('CPU cores allocated per container replica (e.g. "0.25", "0.5", "1.0").')
+@description('コンテナレプリカ 1 つあたりの CPU コア数（例: 0.25 / 0.5 / 1.0）。')
 param cpu string = '0.5'
 
-@description('Memory allocated per container replica (e.g. "0.5Gi", "1Gi", "2Gi").')
+@description('コンテナレプリカ 1 つあたりのメモリ容量（例: 0.5Gi / 1Gi / 2Gi）。')
 param memory string = '1Gi'
 
-@description('Minimum number of replicas (0 allows scale-to-zero for dev, 1+ avoids cold starts).')
+@description('最小レプリカ数（検証時は 0 でゼロスケール、本番は 1 以上でコールドスタート回避）。')
 @minValue(0)
 param minReplicas int = 1
 
-@description('Maximum number of replicas for autoscaling.')
+@description('オートスケール時の最大レプリカ数。')
 @minValue(1)
 param maxReplicas int = 5
 
-@description('PostgreSQL server FQDN passed as environment config.')
+@description('環境変数へ注入する PostgreSQL サーバーの FQDN。')
 param postgresHost string
 
-@description('PostgreSQL database name passed as environment config.')
+@description('環境変数へ注入する PostgreSQL データベース名。')
 param postgresDatabase string
 
-@description('PostgreSQL administrator login name.')
+@description('PostgreSQL 管理者ログイン名。')
 param postgresAdminLogin string
 
-@description('Key Vault secret URI for the database password.')
+@description('DB パスワードを参照する Key Vault シークレット URI。')
 param dbPasswordSecretUri string
 
-@description('Redis cache hostname passed as environment config.')
+@description('環境変数へ注入する Redis のホスト名。')
 param redisHost string
 
-@description('Redis SSL port passed as environment config.')
+@description('環境変数へ注入する Redis の TLS ポート番号。')
 param redisPort int
 
-@description('Key Vault secret URI for the Redis password.')
+@description('Redis パスワードを参照する Key Vault シークレット URI。')
 param redisPasswordSecretUri string
 
-@description('Storage account name passed as environment config.')
+@description('環境変数へ注入するストレージアカウント名。')
 param storageAccountName string
 
-@description('Blob Storage endpoint URL passed as environment config.')
+@description('環境変数へ注入する Blob Storage エンドポイント URL。')
 param blobEndpoint string
 
-@description('Default Blob container name passed as environment config.')
+@description('環境変数へ注入する既定の Blob コンテナー名。')
 param blobContainerName string
 
-@description('Key Vault secret URI for the Storage account key.')
+@description('ストレージアクセスキーを参照する Key Vault シークレット URI。')
 param storageKeySecretUri string
 
 // ログ送信先の Log Analytics ワークスペースを参照

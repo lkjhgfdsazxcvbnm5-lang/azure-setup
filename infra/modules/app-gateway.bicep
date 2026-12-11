@@ -29,56 +29,56 @@
 //       - 診断ログ転送                           : アクセス・パフォーマンス・WAF ログを Log Analytics へ集約
 // =============================================================================
 
-@description('Azure region for Application Gateway.')
+@description('Application Gateway の配置先リージョン。')
 param location string
 
-@description('Short lowercase prefix used for resource naming.')
+@description('リソース命名に使用する短い英小文字プレフィックス（2〜8 文字）。')
 @minLength(2)
 @maxLength(8)
 param namePrefix string
 
-@description('Deployment environment name.')
+@description('デプロイ先の環境名（dev / stg / prod）。')
 param environmentName string
 
-@description('Tags applied to Application Gateway resources.')
+@description('Application Gateway 関連リソースに付与するタグ。')
 param tags object
 
-@description('Subnet ID dedicated to Application Gateway.')
+@description('Application Gateway 専用サブネットのリソース ID。')
 param appGatewaySubnetId string
 
-@description('Backend FQDN of the Container App (Laravel).')
+@description('転送先となる Container Apps（Laravel）の FQDN。')
 param backendFqdn string
 
-@description('Enable Static Web Apps path-based routing (false routes all traffic directly to Container Apps).')
+@description('Static Web Apps とのパスベースルーティングを有効にするかどうか（false で全アクセスを Container Apps へ転送）。')
 param enableStaticWebApp bool = true
 
-@description('Backend hostname of the Static Web App (Svelte). Used when enableStaticWebApp is true.')
+@description('転送先となる Static Web Apps（Svelte）のホスト名（enableStaticWebApp = true 時に使用）。')
 param staticWebAppFqdn string = ''
 
-@description('URL path patterns routed to Container Apps (Laravel API and sub-paths).')
+@description('Container Apps（Laravel）へ振り分ける URL パスパターン一覧。')
 param containerAppPaths array = [
   '/api/*'
   '/app/*'
 ]
 
-@description('Application Gateway SKU name (WAF_v2 for prod, Standard_v2 for lower cost without WAF).')
+@description('Application Gateway の SKU 名（本番は WAF_v2、WAF なしでコストを抑える場合は Standard_v2）。')
 @allowed([
   'Standard_v2'
   'WAF_v2'
 ])
 param skuName string = 'WAF_v2'
 
-@description('Minimum autoscale capacity (0-10; 1+ avoids cold start in prod).')
+@description('最小オートスケールキャパシティ（0〜10。本番は 1 以上でコールドスタート回避）。')
 @minValue(0)
 @maxValue(10)
 param minCapacity int = 1
 
-@description('Maximum autoscale capacity (2-125).')
+@description('最大オートスケールキャパシティ（2〜125）。')
 @minValue(2)
 @maxValue(125)
 param maxCapacity int = 5
 
-@description('Log Analytics workspace ID for diagnostic logs.')
+@description('診断ログの転送先となる Log Analytics ワークスペース ID。')
 param logAnalyticsWorkspaceId string
 
 var appGwName = 'agw-${namePrefix}-${environmentName}'

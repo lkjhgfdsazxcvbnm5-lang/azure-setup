@@ -20,18 +20,18 @@
 //       - アクセスキーは key-vault.bicep で自動的に Key Vault シークレットへ格納される
 // =============================================================================
 
-@description('Azure region for Azure Cache for Redis.')
+@description('Azure Cache for Redis の配置先リージョン。')
 param location string
 
-@description('Short lowercase prefix used for resource naming.')
+@description('リソース命名に使用する短い英小文字プレフィックス（2〜8 文字）。')
 @minLength(2)
 @maxLength(8)
 param namePrefix string
 
-@description('Deployment environment name.')
+@description('デプロイ先の環境名（dev / stg / prod）。')
 param environmentName string
 
-@description('Redis SKU name (Basic, Standard, or Premium).')
+@description('Redis の SKU 名（Basic / Standard / Premium）。')
 @allowed([
   'Basic'
   'Standard'
@@ -39,19 +39,19 @@ param environmentName string
 ])
 param skuName string = 'Standard'
 
-@description('Redis SKU family (C for Basic/Standard, P for Premium).')
+@description('Redis の SKU ファミリー（Basic/Standard は C、Premium は P）。')
 @allowed([
   'C'
   'P'
 ])
 param skuFamily string = 'C'
 
-@description('Redis SKU capacity (0-6 for C family, 1-5 for P family).')
+@description('Redis のキャッシュ容量サイズ（C は 0〜6、P は 1〜5）。')
 @minValue(0)
 @maxValue(6)
 param skuCapacity int = 1
 
-@description('Tags applied to Azure Cache for Redis.')
+@description('Azure Cache for Redis に付与するタグ。')
 param tags object
 
 // Redis 名は Azure 全体でグローバルに一意（1〜63文字・英数字とハイフンのみ）

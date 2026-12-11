@@ -35,14 +35,14 @@ targetScope = 'subscription'
 // -----------------------------------------------------------------------------
 // 基本パラメータ定義（具体的な値は infra/main.bicepparam から渡される）
 // -----------------------------------------------------------------------------
-@description('Azure region for the resource group and regional resources.')
+@description('リソースグループおよび各リージョンリソースの配置先リージョン。')
 param location string = 'japaneast'
 
-@description('Azure region for Static Web Apps (japaneast is not supported).')
+@description('Static Web Apps の配置先リージョン（japaneast 非対応のため eastasia 等を指定）。')
 // Static Web Apps は東日本非対応のため、最寄りの東アジアを別パラメータで指定
 param staticWebAppLocation string = 'eastasia'
 
-@description('Deployment environment name.')
+@description('デプロイ先の環境名（dev / stg / prod）。')
 @allowed([
   'dev'
   'stg'
@@ -50,16 +50,16 @@ param staticWebAppLocation string = 'eastasia'
 ])
 param environmentName string = 'prod'
 
-@description('Short lowercase prefix used for resource naming.')
+@description('リソース命名に使用する短い英小文字プレフィックス（2〜8 文字）。')
 @minLength(2)
 @maxLength(8)
 param namePrefix string = 'azsetup'
 
-@description('Deploy Static Web Apps (Svelte) and its Private Endpoint. Set false to route all traffic to Container Apps.')
+@description('Static Web Apps（Svelte）と Private Endpoint を作成するかどうか（false にすると全リクエストを Container Apps へ転送）。')
 // true: Static Web Apps（Svelte）を作成しルート（/*）へ配置 / false: SWA を作成せず全アクセスを Container Apps へ転送
 param enableStaticWebApp bool = true
 
-@description('URL path patterns routed to Container Apps (Laravel API and sub-paths).')
+@description('Container Apps（Laravel）へ振り分ける URL パスパターン一覧。')
 // Container Apps（Laravel）へ振り分けるパス一覧（enableStaticWebApp = true 時のみ使用）
 param containerAppPaths array = [
   '/api/*'
@@ -69,10 +69,10 @@ param containerAppPaths array = [
 // -----------------------------------------------------------------------------
 // 各リソースのプラン（SKU・スペック）パラメータ
 // -----------------------------------------------------------------------------
-@description('Log Analytics retention period in days (30-730).')
+@description('Log Analytics のログ保持日数（30〜730 日）。')
 param logRetentionInDays int = 90
 
-@description('Storage account SKU name.')
+@description('ストレージアカウントの SKU 名（冗長性プラン）。')
 @allowed([
   'Standard_LRS'
   'Standard_ZRS'
@@ -80,7 +80,7 @@ param logRetentionInDays int = 90
 ])
 param storageSkuName string = 'Standard_ZRS'
 
-@description('Azure Container Registry SKU name.')
+@description('Azure Container Registry の SKU 名。')
 @allowed([
   'Basic'
   'Standard'
@@ -88,17 +88,17 @@ param storageSkuName string = 'Standard_ZRS'
 ])
 param acrSkuName string = 'Standard'
 
-@description('Static Web Apps SKU name (Standard is required for Private Endpoint).')
+@description('Static Web Apps の SKU 名（Private Endpoint 利用には Standard が必須）。')
 @allowed([
   'Free'
   'Standard'
 ])
 param staticWebAppSkuName string = 'Standard'
 
-@description('PostgreSQL compute SKU name (e.g. Standard_D2ds_v4 or Standard_B1ms).')
+@description('PostgreSQL のコンピュート SKU 名（例: Standard_D2ds_v4 / Standard_B1ms）。')
 param postgresSkuName string = 'Standard_D2ds_v4'
 
-@description('PostgreSQL SKU tier.')
+@description('PostgreSQL の SKU 階層（Burstable / GeneralPurpose / MemoryOptimized）。')
 @allowed([
   'Burstable'
   'GeneralPurpose'
@@ -106,15 +106,15 @@ param postgresSkuName string = 'Standard_D2ds_v4'
 ])
 param postgresSkuTier string = 'GeneralPurpose'
 
-@description('PostgreSQL storage size in GB.')
+@description('PostgreSQL のストレージ容量（GB）。')
 param postgresStorageSizeGB int = 64
 
-@description('PostgreSQL backup retention period in days (7-35).')
+@description('PostgreSQL のバックアップ保持日数（7〜35 日）。')
 @minValue(7)
 @maxValue(35)
 param postgresBackupRetentionDays int = 14
 
-@description('PostgreSQL high availability mode.')
+@description('PostgreSQL の高可用性モード（ZoneRedundant / SameZone / Disabled）。')
 @allowed([
   'Disabled'
   'ZoneRedundant'
@@ -122,7 +122,7 @@ param postgresBackupRetentionDays int = 14
 ])
 param postgresHighAvailabilityMode string = 'ZoneRedundant'
 
-@description('Redis SKU name.')
+@description('Redis の SKU 名（Basic / Standard / Premium）。')
 @allowed([
   'Basic'
   'Standard'
@@ -130,48 +130,48 @@ param postgresHighAvailabilityMode string = 'ZoneRedundant'
 ])
 param redisSkuName string = 'Standard'
 
-@description('Redis SKU family (C for Basic/Standard, P for Premium).')
+@description('Redis の SKU ファミリー（Basic/Standard は C、Premium は P）。')
 @allowed([
   'C'
   'P'
 ])
 param redisSkuFamily string = 'C'
 
-@description('Redis SKU capacity (0-6 for C family, 1-5 for P family).')
+@description('Redis のキャッシュ容量サイズ（C は 0〜6、P は 1〜5）。')
 @minValue(0)
 @maxValue(6)
 param redisSkuCapacity int = 1
 
-@description('Enable zone redundancy for the Container Apps environment.')
+@description('Container Apps 環境のゾーン冗長を有効にするかどうか。')
 param containerAppZoneRedundant bool = true
 
-@description('CPU cores per Container App replica (e.g. "0.25", "0.5", "1.0").')
+@description('Container App レプリカ 1 つあたりの CPU コア数（例: 0.25 / 0.5 / 1.0）。')
 param containerAppCpu string = '0.5'
 
-@description('Memory per Container App replica (e.g. "0.5Gi", "1Gi", "2Gi").')
+@description('Container App レプリカ 1 つあたりのメモリ容量（例: 0.5Gi / 1Gi / 2Gi）。')
 param containerAppMemory string = '1Gi'
 
-@description('Minimum Container App replicas.')
+@description('Container App の最小レプリカ数（0 でアイドル時ゼロスケール）。')
 @minValue(0)
 param containerAppMinReplicas int = 1
 
-@description('Maximum Container App replicas.')
+@description('Container App の最大レプリカ数（オートスケール上限）。')
 @minValue(1)
 param containerAppMaxReplicas int = 5
 
-@description('Application Gateway SKU name (WAF_v2 or Standard_v2).')
+@description('Application Gateway の SKU 名（WAF ありは WAF_v2、WAF なしは Standard_v2）。')
 @allowed([
   'Standard_v2'
   'WAF_v2'
 ])
 param appGatewaySkuName string = 'WAF_v2'
 
-@description('Application Gateway minimum autoscale capacity.')
+@description('Application Gateway の最小オートスケールキャパシティ。')
 @minValue(0)
 @maxValue(10)
 param appGatewayMinCapacity int = 1
 
-@description('Application Gateway maximum autoscale capacity.')
+@description('Application Gateway の最大オートスケールキャパシティ。')
 @minValue(2)
 @maxValue(125)
 param appGatewayMaxCapacity int = 5
@@ -179,10 +179,10 @@ param appGatewayMaxCapacity int = 5
 // -----------------------------------------------------------------------------
 // データベース認証情報パラメータ
 // -----------------------------------------------------------------------------
-@description('PostgreSQL administrator login name.')
+@description('PostgreSQL 管理者ログイン名。')
 param postgresAdminLogin string = 'pgadmin'
 
-@description('PostgreSQL administrator password.')
+@description('PostgreSQL 管理者パスワード。')
 // @secure() によりデプロイログや履歴にパスワードが表示されないよう保護
 @secure()
 param postgresAdminPassword string

@@ -20,41 +20,41 @@
 //       - 検証時に安くしたい場合: Standard_B1ms (Burstable) + highAvailability.mode: 'Disabled'
 // =============================================================================
 
-@description('Azure region for PostgreSQL Flexible Server.')
+@description('PostgreSQL フレキシブルサーバーの配置先リージョン。')
 param location string
 
-@description('Short lowercase prefix used for resource naming.')
+@description('リソース命名に使用する短い英小文字プレフィックス（2〜8 文字）。')
 @minLength(2)
 @maxLength(8)
 param namePrefix string
 
-@description('Deployment environment name.')
+@description('デプロイ先の環境名（dev / stg / prod）。')
 param environmentName string
 
-@description('Tags applied to PostgreSQL resources.')
+@description('PostgreSQL 関連リソースに付与するタグ。')
 param tags object
 
-@description('Virtual network ID to link with the Private DNS zone.')
+@description('Private DNS ゾーンとリンクする仮想ネットワークのリソース ID。')
 param vnetId string
 
-@description('Delegated subnet ID for PostgreSQL Flexible Server.')
+@description('PostgreSQL フレキシブルサーバーへ委任するサブネット ID。')
 param postgresSubnetId string
 
-@description('Administrator login name.')
+@description('PostgreSQL 管理者ログイン名。')
 param administratorLogin string = 'pgadmin'
 
-@description('Administrator password.')
+@description('PostgreSQL 管理者パスワード。')
 // @secure() を必須付与：ARM デプロイ履歴・ログに平文パスワードが記録されるのを防止
 @secure()
 param administratorPassword string
 
-@description('Initial application database name.')
+@description('初期作成するアプリケーション用データベース名。')
 param databaseName string = 'appdb'
 
-@description('PostgreSQL compute SKU name (e.g. Standard_D2ds_v4 for prod, Standard_B1ms for dev).')
+@description('PostgreSQL のコンピュート SKU 名（本番は Standard_D2ds_v4、検証は Standard_B1ms 等）。')
 param skuName string = 'Standard_D2ds_v4'
 
-@description('PostgreSQL SKU tier.')
+@description('PostgreSQL の SKU 階層（Burstable / GeneralPurpose / MemoryOptimized）。')
 @allowed([
   'Burstable'
   'GeneralPurpose'
@@ -62,15 +62,15 @@ param skuName string = 'Standard_D2ds_v4'
 ])
 param skuTier string = 'GeneralPurpose'
 
-@description('PostgreSQL storage size in GB.')
+@description('PostgreSQL のストレージ容量（GB）。')
 param storageSizeGB int = 64
 
-@description('Backup retention period in days (7-35).')
+@description('バックアップ保持日数（7〜35 日）。')
 @minValue(7)
 @maxValue(35)
 param backupRetentionDays int = 14
 
-@description('High availability mode (ZoneRedundant for prod, Disabled for dev/Burstable).')
+@description('高可用性モード（本番は ZoneRedundant、検証・Burstable は Disabled）。')
 @allowed([
   'Disabled'
   'ZoneRedundant'

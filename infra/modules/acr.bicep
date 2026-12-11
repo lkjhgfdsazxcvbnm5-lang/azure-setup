@@ -23,21 +23,21 @@
 //       - Premium : ACR 自体も Private Endpoint で完全閉域化したい場合に必要
 // =============================================================================
 
-@description('Azure region for Azure Container Registry.')
+@description('Azure Container Registry の配置先リージョン。')
 param location string
 
-@description('Short lowercase prefix used for resource naming.')
+@description('リソース命名に使用する短い英小文字プレフィックス（2〜8 文字）。')
 @minLength(2)
 @maxLength(8)
 param namePrefix string
 
-@description('Deployment environment name.')
+@description('デプロイ先の環境名（dev / stg / prod）。')
 param environmentName string
 
-@description('Tags applied to the container registry.')
+@description('コンテナレジストリに付与するタグ。')
 param tags object
 
-@description('ACR SKU name (Basic, Standard, or Premium).')
+@description('ACR の SKU 名（Basic / Standard / Premium）。')
 @allowed([
   'Basic'
   'Standard'
@@ -45,10 +45,10 @@ param tags object
 ])
 param skuName string = 'Standard'
 
-@description('Enable admin user so Docker can push using registry username/password.')
+@description('Docker Push 用に管理者ユーザー（キー認証）を有効にするかどうか。')
 param adminUserEnabled bool = true
 
-@description('Principal ID granted AcrPull role for passwordless pull from Container Apps.')
+@description('Container Apps からパスワードレス Pull するための AcrPull ロール付与先プリンシパル ID。')
 param managedIdentityPrincipalId string
 
 // ACR 名は「英数字のみ・5〜50 文字・グローバルで一意」（ハイフン不可）

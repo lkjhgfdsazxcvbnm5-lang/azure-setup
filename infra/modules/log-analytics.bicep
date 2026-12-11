@@ -18,22 +18,22 @@
 //       検証時にコストを下げたい場合は retentionInDays を 30 に変更する。
 // =============================================================================
 
-@description('Azure region for the Log Analytics workspace.')
+@description('Log Analytics ワークスペースの配置先リージョン。')
 param location string
 
-@description('Short lowercase prefix used for resource naming.')
+@description('リソース命名に使用する短い英小文字プレフィックス（2〜8 文字）。')
 @minLength(2)
 @maxLength(8)
 param namePrefix string
 
-@description('Deployment environment name.')
+@description('デプロイ先の環境名（dev / stg / prod）。')
 param environmentName string
 
-@description('Log retention period in days.')
+@description('ログ保持日数（30〜730 日）。')
 // 対話型データ保持期間（30〜730 日で指定可能。本番想定のため 90 日に設定）
 param retentionInDays int = 90
 
-@description('Tags applied to the Log Analytics workspace.')
+@description('Log Analytics ワークスペースに付与するタグ。')
 param tags object
 
 // -----------------------------------------------------------------------------

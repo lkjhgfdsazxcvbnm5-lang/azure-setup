@@ -21,25 +21,25 @@
 //       Private Endpoint 自体は VNet と同じ japaneast に作成するため通信に問題はない。
 // =============================================================================
 
-@description('Azure region for Static Web Apps (japaneast is not supported; use eastasia, westus2, etc.).')
+@description('Static Web Apps の配置先リージョン（japaneast 非対応のため eastasia / westus2 等を指定）。')
 param location string = 'eastasia'
 
-@description('Short lowercase prefix used for resource naming.')
+@description('リソース命名に使用する短い英小文字プレフィックス（2〜8 文字）。')
 @minLength(2)
 @maxLength(8)
 param namePrefix string
 
-@description('Deployment environment name.')
+@description('デプロイ先の環境名（dev / stg / prod）。')
 param environmentName string
 
-@description('Static Web Apps SKU name (Standard is required for Private Endpoint).')
+@description('Static Web Apps の SKU 名（Private Endpoint 利用には Standard が必須）。')
 @allowed([
   'Free'
   'Standard'
 ])
 param skuName string = 'Standard'
 
-@description('Tags applied to the Static Web App.')
+@description('Static Web Apps に付与するタグ。')
 param tags object
 
 // -----------------------------------------------------------------------------
