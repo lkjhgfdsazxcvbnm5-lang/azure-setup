@@ -32,7 +32,11 @@ SWA_HOST="$(az staticwebapp list -g "$RG_NAME" --query '[0].defaultHostname' -o 
 echo ""
 echo "=== Endpoints ==="
 echo "App Gateway URL : http://${AGW_IP:-<pending>}"
-echo "Static Web App  : https://${SWA_HOST:-<pending>}"
+if [[ -n "$SWA_HOST" ]]; then
+  echo "Static Web App  : https://${SWA_HOST}"
+else
+  echo "Static Web App  : <disabled or pending>"
+fi
 echo "Container App   : ${ACA_NAME:-<none>}"
 
 if [[ -n "$ACR_NAME" ]]; then

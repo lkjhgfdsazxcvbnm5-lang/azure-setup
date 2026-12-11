@@ -23,8 +23,13 @@ param staticWebAppLocation = 'eastasia'    // Static Web Apps 用（japaneast �
 param environmentName = 'prod'             // 環境名（'dev' | 'stg' | 'prod'）
 param namePrefix = 'azsetup'               // リソース名プレフィックス（2〜8 文字の英小文字）
 
+// Static Web Apps（Svelte）を使うかどうか
+//   true  : Static Web Apps + Private Endpoint を作成し、/* → SWA、containerAppPaths → Container Apps に振り分け
+//   false : Static Web Apps 関連を作成せず、全リクエスト（/*）を直接 Container Apps（Laravel）へ転送
+param enableStaticWebApp = true
+
 // Container Apps（Laravel）へ振り分ける URL パス一覧
-// ※ これ以外のすべてのパス（/*）は Static Web Apps（Svelte）へ自動振り分けされる
+// ※ enableStaticWebApp = true のときのみ有効（これ以外のパス /* は Static Web Apps へ転送）
 param containerAppPaths = [
   '/api/*'
   '/app/*'

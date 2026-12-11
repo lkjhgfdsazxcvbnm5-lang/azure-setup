@@ -12,10 +12,13 @@
 // @see Azure WAF ポリシーの概要（OWASP ルールセット / Prevention モード）:
 //      https://learn.microsoft.com/ja-jp/azure/web-application-firewall/ag/policy-overview
 //
-// @note 【パスベースルーティングの仕組み】
-//       - デフォルト（/* ルート） → Static Web Apps（Svelte / HTTPS:443 / Private Endpoint 経由）
-//       - containerAppPaths 該当  → Container Apps（Laravel / HTTP:80 / VNet 内部）
-//         ※ デフォルトは ['/api/*', '/app/*']。infra/main.bicepparam から自由に変更可能。
+// @note 【ルーティングの仕組み（enableStaticWebApp で切り替え）】
+//       - enableStaticWebApp = true（パスベースルーティング）:
+//           ・デフォルト（/* ルート） → Static Web Apps（Svelte / HTTPS:443 / Private Endpoint 経由）
+//           ・containerAppPaths 該当  → Container Apps（Laravel / HTTP:80 / VNet 内部）
+//             ※ デフォルトは ['/api/*', '/app/*']。infra/main.bicepparam から自由に変更可能。
+//       - enableStaticWebApp = false（Basic ルーティング）:
+//           ・すべてのリクエスト（/*）を直接 Container Apps（Laravel / HTTP:80）へ転送
 //       ※ パスベースルーティングでは元の URL パスがそのままバックエンドへ渡されるため、
 //         Laravel 側でも `/api/...` や `/app/...` のルート定義と一致させておくこと。
 //
@@ -46,8 +49,11 @@ param appGatewaySubnetId string
 @description('Backend FQDN of the Container App (Laravel).')
 param backendFqdn string
 
-@description('Backend hostname of the Static Web App (Svelte).')
-param staticWebAppFqdn string
+@description('Enable Static Web Apps path-based routing (false routes all traffic directly to Container Apps).')
+param enableStaticWebApp bool = true
+
+@description('Backend hostname of the Static Web App (Svelte). Used when enableStaticWebApp is true.')
+param staticWebAppFqdn string = ''
 
 @description('URL path patterns routed to Container Apps (Laravel API and sub-paths).')
 param containerAppPaths array = [
@@ -190,8 +196,10 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
         }
       }
     ]
-    // 転送先バックエンドプール（Static Web Apps 用と Container Apps 用の 2 系統）
-    backendAddressPools: [
+    // 転送先バックエンドプール
+    // enableStaticWebApp = true : SWA + Container Apps の 2 系統
+    // enableStaticWebApp = false: Container Apps の 1 系統のみ
+    backendAddressPools: enableStaticWebApp ? [
       {
         name: 'swaBackendPool'
         properties: {
@@ -212,9 +220,20 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
           ]
         }
       }
+    ] : [
+      {
+        name: 'acaBackendPool'
+        properties: {
+          backendAddresses: [
+            {
+              fqdn: backendFqdn
+            }
+          ]
+        }
+      }
     ]
     // バックエンドごとの通信プロトコル・タイムアウト・Host ヘッダー設定
-    backendHttpSettingsCollection: [
+    backendHttpSettingsCollection: enableStaticWebApp ? [
       {
         // Static Web Apps（Svelte）向け：HTTPS:443 が必須
         name: 'swaHttpsSettings'
@@ -239,6 +258,18 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
           requestTimeout: 30
         }
       }
+    ] : [
+      {
+        // Container Apps（Laravel）向け：VNet 内部 HTTP:80
+        name: 'acaHttpSettings'
+        properties: {
+          port: 80
+          protocol: 'Http'
+          cookieBasedAffinity: 'Disabled'
+          pickHostNameFromBackendAddress: true
+          requestTimeout: 30
+        }
+      }
     ]
     // 外部リクエストの受付口（フロントエンド IP × ポートの組み合わせ）
     httpListeners: [
@@ -255,9 +286,9 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
         }
       }
     ]
-    // URL パスに応じた振り分けマップ
+    // URL パスに応じた振り分けマップ（enableStaticWebApp = true 時のみ構築）
     // @see https://learn.microsoft.com/ja-jp/azure/application-gateway/url-route-overview
-    urlPathMaps: [
+    urlPathMaps: enableStaticWebApp ? [
       {
         name: 'appUrlPathMap'
         properties: {
@@ -285,12 +316,14 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
           ]
         }
       }
-    ]
-    // リスナーで受けた通信を URL パスマップ経由で振り分けるルール
+    ] : []
+    // リスナーで受けた通信の振り分けルール
+    // enableStaticWebApp = true : PathBasedRouting（/* → SWA, containerAppPaths → ACA）
+    // enableStaticWebApp = false: Basic（全アクセス → ACA）
     requestRoutingRules: [
       {
-        name: 'pathBasedRoutingRule'
-        properties: {
+        name: 'httpRoutingRule'
+        properties: enableStaticWebApp ? {
           ruleType: 'PathBasedRouting'
           priority: 100
           httpListener: {
@@ -298,6 +331,18 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
           }
           urlPathMap: {
             id: resourceId('Microsoft.Network/applicationGateways/urlPathMaps', appGwName, 'appUrlPathMap')
+          }
+        } : {
+          ruleType: 'Basic'
+          priority: 100
+          httpListener: {
+            id: resourceId('Microsoft.Network/applicationGateways/httpListeners', appGwName, 'httpListener')
+          }
+          backendAddressPool: {
+            id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'acaBackendPool')
+          }
+          backendHttpSettings: {
+            id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'acaHttpSettings')
           }
         }
       }

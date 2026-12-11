@@ -55,8 +55,12 @@ param environmentName string = 'prod'
 @maxLength(8)
 param namePrefix string = 'azsetup'
 
+@description('Deploy Static Web Apps (Svelte) and its Private Endpoint. Set false to route all traffic to Container Apps.')
+// true: Static Web Apps（Svelte）を作成しルート（/*）へ配置 / false: SWA を作成せず全アクセスを Container Apps へ転送
+param enableStaticWebApp bool = true
+
 @description('URL path patterns routed to Container Apps (Laravel API and sub-paths).')
-// Container Apps（Laravel）へ振り分けるパス一覧（これ以外はすべて Static Web Apps へ転送）
+// Container Apps（Laravel）へ振り分けるパス一覧（enableStaticWebApp = true 時のみ使用）
 param containerAppPaths array = [
   '/api/*'
   '/app/*'
@@ -299,8 +303,9 @@ module acr 'modules/acr.bicep' = {
 }
 
 // 3-4. Static Web Apps（Svelte フロントエンド配信・パブリックアクセス遮断）
+//      ※ enableStaticWebApp = false の場合は作成をスキップ
 //      @see infra/modules/static-web-app.bicep
-module staticWebApp 'modules/static-web-app.bicep' = {
+module staticWebApp 'modules/static-web-app.bicep' = if (enableStaticWebApp) {
   name: 'stapp-${namePrefix}-${environmentName}'
   scope: rg
   params: {
@@ -313,8 +318,9 @@ module staticWebApp 'modules/static-web-app.bicep' = {
 }
 
 // 3-5. Static Web Apps 用 Private Endpoint（AppGW 配下からのみ接続許可）
+//      ※ enableStaticWebApp = false の場合は作成をスキップ
 //      @see https://learn.microsoft.com/ja-jp/azure/static-web-apps/private-endpoint
-module staticWebAppPrivateEndpoint 'modules/private-endpoint.bicep' = {
+module staticWebAppPrivateEndpoint 'modules/private-endpoint.bicep' = if (enableStaticWebApp) {
   name: 'pe-swa-${namePrefix}-${environmentName}'
   scope: rg
   params: {
@@ -322,7 +328,7 @@ module staticWebAppPrivateEndpoint 'modules/private-endpoint.bicep' = {
     name: 'pe-swa-${namePrefix}-${environmentName}'
     subnetId: network.outputs.privateEndpointSubnetId
     vnetId: network.outputs.vnetId
-    targetResourceId: staticWebApp.outputs.id
+    targetResourceId: staticWebApp!.outputs.id
     groupIds: [
       'staticSites'
     ]
@@ -476,7 +482,7 @@ module containerApps 'modules/container-apps.bicep' = {
   ]
 }
 
-// 6-2. Application Gateway（外部アクセスを受け、/* → Svelte、containerAppPaths → Laravel へ振り分け）
+// 6-2. Application Gateway（外部アクセスを受け付け、enableStaticWebApp に応じてルーティング切替）
 //      @see infra/modules/app-gateway.bicep
 module appGateway 'modules/app-gateway.bicep' = {
   name: 'agw-${namePrefix}-${environmentName}'
@@ -488,14 +494,15 @@ module appGateway 'modules/app-gateway.bicep' = {
     tags: tags
     appGatewaySubnetId: network.outputs.appGatewaySubnetId
     backendFqdn: containerApps.outputs.fqdn
-    staticWebAppFqdn: staticWebApp.outputs.defaultHostname
+    enableStaticWebApp: enableStaticWebApp
+    staticWebAppFqdn: enableStaticWebApp ? staticWebApp!.outputs.defaultHostname : ''
     containerAppPaths: containerAppPaths
     skuName: appGatewaySkuName
     minCapacity: appGatewayMinCapacity
     maxCapacity: appGatewayMaxCapacity
     logAnalyticsWorkspaceId: logAnalytics.outputs.id
   }
-  // Static Web Apps の Private Endpoint（名前解決含む）の準備が終わってから AppGW を作成する
+  // Static Web Apps 有効時は Private Endpoint（名前解決含む）の準備が終わってから AppGW を作成する
   dependsOn: [
     staticWebAppPrivateEndpoint
   ]
@@ -515,8 +522,8 @@ output acrLoginServer string = acr.outputs.loginServer
 output storageAccountName string = storage.outputs.name
 output storageBlobEndpoint string = storage.outputs.blobEndpoint
 output storageContainerName string = storage.outputs.containerName
-output staticWebAppName string = staticWebApp.outputs.name
-output staticWebAppHostname string = staticWebApp.outputs.defaultHostname
+output staticWebAppName string = enableStaticWebApp ? staticWebApp!.outputs.name : ''
+output staticWebAppHostname string = enableStaticWebApp ? staticWebApp!.outputs.defaultHostname : ''
 output postgresServerName string = postgresql.outputs.name
 output postgresFqdn string = postgresql.outputs.fqdn
 output postgresDatabaseName string = postgresql.outputs.databaseName
