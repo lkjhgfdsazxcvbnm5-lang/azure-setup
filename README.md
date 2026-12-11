@@ -76,15 +76,16 @@ bash scripts/whatif.sh
 ```
 
 ### デプロイ（What-If 確認プロンプト付き）
+デプロイ完了後、ローカル確認用のシステム構成ドキュメント（`generated/system-overview.md`）と CI/CD 接続情報（`generated/cicd-credentials.md`）が自動生成されます（`generated/` は `.gitignore` 済み）。
 ```bash
 export POSTGRES_ADMIN_PASSWORD='<STRONG_PASSWORD>'
 bash scripts/deploy.sh
 ```
 
-### 接続情報・Docker プッシュ情報の確認
-デプロイ後に ACR のログイン情報・Docker プッシュコマンド例・Laravel `.env` スニペットを一覧表示します。
+### ドキュメント・接続情報の再生成／確認
 ```bash
-bash scripts/show-outputs.sh
+bash scripts/generate-docs.sh      # generated/ 配下の Markdown 2 ファイルを再生成
+bash scripts/show-outputs.sh       # ターミナル上に接続情報を一覧表示
 ```
 
 ### 片付け（Resource Group の削除）

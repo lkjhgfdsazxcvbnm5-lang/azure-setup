@@ -7,6 +7,9 @@
 .env
 .env.*
 
+# Generated local documentation & credentials (post-deploy)
+generated/
+
 # Compiled ARM JSON artifacts (bicepconfig.json lives at repo root)
 infra/**/*.json
 

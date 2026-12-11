@@ -15,3 +15,6 @@ az deployment sub create \
   --parameters infra/main.bicepparam \
   --name "$DEPLOYMENT_NAME" \
   --confirm-with-what-if
+
+# デプロイ完了後、ローカル確認用のシステム構成 & CI/CD 接続情報ドキュメントを自動生成（.gitignore 済み）
+bash scripts/generate-docs.sh
