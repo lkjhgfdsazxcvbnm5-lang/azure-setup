@@ -89,10 +89,10 @@ bash scripts/show-outputs.sh       # ターミナル上に接続情報を一覧�
 ```
 
 ### 片付け（Resource Group の削除）
-実験が終わったら不要な課金を防ぐため、Resource Group ごと削除してください。
+不要になった環境を削除する場合は、課金を防ぐため Resource Group ごと削除してください。
 ```bash
-bash scripts/destroy.sh            # rg-azsetup-prod を削除
-bash scripts/destroy.sh azsetup dev
+bash scripts/destroy.sh               # rg-azsetup-prod を削除
+bash scripts/destroy.sh <prefix> <env>
 ```
 
 ## ディレクトリ構成

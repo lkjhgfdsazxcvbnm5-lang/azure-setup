@@ -344,7 +344,7 @@ az containerapp update -n ${ACA_NAME:-<none>} -g ${RG_NAME} --image ${ACR_SERVER
 
 ## Laravel \`.env\` 接続情報
 
-※ Container Apps 本体へは Key Vault 経由で自動注入済みです。ローカル検証や移行作業・CI テスト用に参照してください。
+※ Container Apps 本体へは Key Vault 経由で自動注入済みです。ローカル確認や移行作業時に参照してください。
 
 \`\`\`dotenv
 APP_ENV=${ENV_NAME}

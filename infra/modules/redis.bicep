@@ -11,7 +11,6 @@
 //
 // @note 【SKU と可用性】
 //       - Standard C1（1 GB メモリ）: プライマリ＋レプリカの 2 ノード構成（SLA 保証あり）
-//       - 検証用にコストを抑えたい場合は Basic / C / 0（250 MB・単一ノード）へ変更可能
 //       ※ 将来的な新規本格運用では後継の Azure Managed Redis への移行も公式推奨されている
 //
 // @note 【セキュリティ設定】
@@ -68,7 +67,6 @@ resource redis 'Microsoft.Cache/redis@2024-11-01' = {
   properties: {
     sku: {
       // デフォルトは Standard C1（1 GB・2 ノードレプリケーション）
-      // 検証時は Basic / C / 0（250 MB・最安）に変更可能
       name: skuName
       family: skuFamily
       capacity: skuCapacity

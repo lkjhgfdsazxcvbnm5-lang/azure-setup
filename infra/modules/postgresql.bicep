@@ -17,7 +17,6 @@
 //
 // @note 【SKU とコスト調整】
 //       - 本番デフォルト: Standard_D2ds_v4 (GeneralPurpose: 2 vCPU / 8 GB RAM) + ZoneRedundant HA
-//       - 検証時に安くしたい場合: Standard_B1ms (Burstable) + highAvailability.mode: 'Disabled'
 // =============================================================================
 
 @description('PostgreSQL フレキシブルサーバーの配置先リージョン。')
@@ -51,7 +50,7 @@ param administratorPassword string
 @description('初期作成するアプリケーション用データベース名。')
 param databaseName string = 'appdb'
 
-@description('PostgreSQL のコンピュート SKU 名（本番は Standard_D2ds_v4、検証は Standard_B1ms 等）。')
+@description('PostgreSQL のコンピュート SKU 名（例: Standard_D2ds_v4）。')
 param skuName string = 'Standard_D2ds_v4'
 
 @description('PostgreSQL の SKU 階層（Burstable / GeneralPurpose / MemoryOptimized）。')
@@ -70,7 +69,7 @@ param storageSizeGB int = 64
 @maxValue(35)
 param backupRetentionDays int = 14
 
-@description('高可用性モード（本番は ZoneRedundant、検証・Burstable は Disabled）。')
+@description('高可用性モード（ZoneRedundant / SameZone / Disabled）。')
 @allowed([
   'Disabled'
   'ZoneRedundant'
@@ -118,7 +117,7 @@ resource postgresServer 'Microsoft.DBforPostgreSQL/flexibleServers@2025-08-01' =
   location: location
   tags: tags
   sku: {
-    // 本番向け: Standard_D2ds_v4 / GeneralPurpose、検証向け: Standard_B1ms / Burstable
+    // コンピュート SKU（デフォルト: Standard_D2ds_v4 / GeneralPurpose）
     name: skuName
     tier: skuTier
   }

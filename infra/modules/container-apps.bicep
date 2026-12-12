@@ -72,7 +72,7 @@ param cpu string = '0.5'
 @description('コンテナレプリカ 1 つあたりのメモリ容量（例: 0.5Gi / 1Gi / 2Gi）。')
 param memory string = '1Gi'
 
-@description('最小レプリカ数（検証時は 0 でゼロスケール、本番は 1 以上でコールドスタート回避）。')
+@description('最小レプリカ数（0 でゼロスケール、1 以上でコールドスタート回避）。')
 @minValue(0)
 param minReplicas int = 1
 
@@ -205,7 +205,7 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
           name: 'app'
           image: containerImage
           resources: {
-            // 1 レプリカあたりの CPU / メモリ（本番目安: 0.5 / 1Gi、検証最小: 0.25 / 0.5Gi）
+            // 1 レプリカあたりの CPU / メモリ
             cpu: json(cpu)
             memory: memory
           }
@@ -288,7 +288,7 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
           ]
         }
       ]
-      // オートスケール設定（本番目安: min 1 / max 5、検証最安: min 0 / max 2）
+      // オートスケール設定（最小〜最大レプリカ数）
       scale: {
         minReplicas: minReplicas
         maxReplicas: maxReplicas

@@ -61,7 +61,7 @@ param containerAppPaths array = [
   '/app/*'
 ]
 
-@description('Application Gateway の SKU 名（本番は WAF_v2、WAF なしでコストを抑える場合は Standard_v2）。')
+@description('Application Gateway の SKU 名（WAF ありは WAF_v2、WAF なしは Standard_v2）。')
 @allowed([
   'Standard_v2'
   'WAF_v2'

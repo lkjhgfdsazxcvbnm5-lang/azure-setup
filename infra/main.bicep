@@ -95,7 +95,7 @@ param acrSkuName string = 'Standard'
 ])
 param staticWebAppSkuName string = 'Standard'
 
-@description('PostgreSQL のコンピュート SKU 名（例: Standard_D2ds_v4 / Standard_B1ms）。')
+@description('PostgreSQL のコンピュート SKU 名（例: Standard_D2ds_v4）。')
 param postgresSkuName string = 'Standard_D2ds_v4'
 
 @description('PostgreSQL の SKU 階層（Burstable / GeneralPurpose / MemoryOptimized）。')
@@ -196,7 +196,7 @@ var tags = {
 
 // =============================================================================
 // Step 1: Resource Group（すべてのリソースを入れる「箱」）
-//   @note 実験終了時は `bash scripts/destroy.sh` でこの箱ごと削除すれば課金を完全に止められる
+//   @note 環境を削除する際は `bash scripts/destroy.sh` でこの箱ごと削除すれば課金を完全に止められる
 // =============================================================================
 resource rg 'Microsoft.Resources/resourceGroups@2025-04-01' = {
   name: 'rg-${namePrefix}-${environmentName}'

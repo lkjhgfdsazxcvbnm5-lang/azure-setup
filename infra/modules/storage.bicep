@@ -13,7 +13,6 @@
 //
 // @note 【本番向けのセキュリティ＆可用性設定】
 //       - Standard_ZRS（ゾーン冗長）: 同一リージョン内の 3 つの可用性ゾーンへ同期複製
-//         ※ 検証時に最安にしたい場合は 'Standard_LRS' に変更可能
 //       - publicNetworkAccess: 'Disabled' + networkAcls.defaultAction: 'Deny'
 //         → インターネットからの直アクセスを完全遮断（Private Endpoint 経由のみ）
 //       - RBAC（Storage Blob Data Contributor）を Container Apps の Managed Identity へ自動付与
@@ -35,7 +34,7 @@ param tags object
 // Laravel 側の AZURE_STORAGE_CONTAINER 環境変数と自動で一致させる
 param containerName string = 'uploads'
 
-@description('ストレージアカウントの SKU 名（本番は Standard_ZRS、検証は Standard_LRS 推奨）。')
+@description('ストレージアカウントの SKU 名（Standard_LRS / Standard_ZRS / Standard_GRS）。')
 @allowed([
   'Standard_LRS'
   'Standard_ZRS'
