@@ -1,112 +1,152 @@
 # azure-setup
 
-Apache + PHP + Laravel アプリの本番構成を想定し、Azure の IaC（**Bicep**）でリソース一式を自動構築するためのリポジトリです。
+Laravel（Apache + PHP）と Svelte の Web アプリを動かすための Azure インフラ一式を、コード（**Bicep**）で自動構築するリポジトリです。
 
-## 構成イメージ
+Azure Portal で画面をポチポチ操作しなくても、設定ファイルを書き換えてコマンドを実行するだけで、本番向けの安全な環境をまるごと作れます。
+
+---
+
+## 1. 全体のしくみ
+
+すべてのアクセスはまず入口の **Application Gateway** が受け取り、セキュリティチェック（WAF）を通したあと、URL のパスに応じて裏側のアプリへ振り分けます。データベースやストレージはすべて社内ネットワーク（VNet）の内側に閉じ込めてあり、インターネットから直接アクセスできない構成です。
 
 ```text
-[ユーザー]
-   └─► Application Gateway + WAF_v2 (パブリック入口・パスベースルーティング)
-          └─► [VNet: 10.0.0.0/16]
-                ├─► (/* ルート) Static Web Apps (Svelte / Private Endpoint 経由で完全閉域)
-                └─► (/api/*, /app/* 等) Container Apps (Apache + PHP + Laravel / 内部限定)
-                      ├─► ACR (Docker イメージ取得: Managed Identity 認証)
-                      ├─► Key Vault (Private Endpoint 経由でパスワード取得)
-                      ├─► PostgreSQL Flexible Server (snet-db に完全閉域)
-                      ├─► Redis (Private Endpoint 経由で完全閉域)
-                      ├─► Blob Storage (Private Endpoint 経由で完全閉域)
-                      └─► Log Analytics (アプリ＆AppGW ログ集約)
+[ユーザー（ブラウザ）]
+   │
+   ▼
+[Application Gateway]  ← 唯一の公開入口（攻撃をブロックする WAF 付き）
+   │
+   ├── /*（トップページなど）  ──► Static Web Apps（Svelte の画面）※オフにもできます
+   │
+   └── /api/*, /app/* など    ──► Container Apps（Apache + PHP + Laravel）
+                                      ├── PostgreSQL（データベース）
+                                      ├── Redis（キャッシュ・セッション）
+                                      ├── Blob Storage（画像・ファイル保存）
+                                      ├── Key Vault（パスワードの金庫）
+                                      ├── ACR（Docker イメージ置き場）
+                                      └── Log Analytics（ログの集約・確認）
 ```
 
-## 作成される Azure リソース一覧
+> **Static Web Apps を使わない場合**  
+> 設定ファイルで `enableStaticWebApp = false` にすると、Static Web Apps は作られず、すべてのアクセス（`/*`）が直接 **Container Apps（Laravel）** へ届きます。
 
-デフォルト設定（`namePrefix = 'azsetup'`、`environmentName = 'prod'`、`location = 'japaneast'`）でデプロイした際に作成されるリソースです。
+---
 
-| カテゴリ | Azure リソース | 命名パターン | 主な SKU / 設定 | 役割 | モジュール |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| 管理 | Resource Group | `rg-azsetup-prod` | `japaneast` | 全リソースをまとめる箱（削除も一括） | `infra/main.bicep` |
-| 認証・権限 | User-Assigned Managed Identity | `id-azsetup-prod` | RBAC 付与先 | Container Apps から Key Vault / ACR / Blob への自動認証 ID | `modules/identity.bicep` |
-| 監視・ログ | Log Analytics Workspace | `log-azsetup-prod` | `PerGB2018` / 90 日保持 | Container Apps・AppGW のログ集約 | `modules/log-analytics.bicep` |
-| ネットワーク | Virtual Network | `vnet-azsetup-prod` | `10.0.0.0/16`（4 サブネット） | 閉域ネットワーク基盤（`snet-appgw` / `snet-aca` / `snet-db` / `snet-pe`） | `modules/network.bicep` |
-| ネットワーク | Network Security Group (×3) | `nsg-{appgw,aca,db}-azsetup-prod` | 最小権限ルール | サブネット単位の通信制御（80/443・5432 等） | `modules/network.bicep` |
-| ネットワーク | Private Endpoint & Private DNS (×4) | `pe-{blob,redis,kv,swa}-azsetup-prod` | `snet-pe` 配置 | Blob / Redis / Key Vault / Static Web Apps の VNet 完全閉域化と名前解決 | `modules/private-endpoint.bicep` |
-| 入口・防御 | Public IP Address | `pip-agw-azsetup-prod` | `Standard` / 静的 / ゾーン冗長 | Application Gateway の外部公開 IP | `modules/app-gateway.bicep` |
-| 入口・防御 | WAF Policy | `waf-azsetup-prod` | `OWASP 3.2` / `Prevention` | SQLi・XSS 等の Web 攻撃を自動遮断 | `modules/app-gateway.bicep` |
-| 入口・防御 | Application Gateway (+ 診断設定) | `agw-azsetup-prod` | `WAF_v2` / パスベース / ゾーン冗長 / min 1〜max 5 | `/*` → Svelte (Static Web Apps)、`containerAppPaths`（`/api/*`, `/app/*` 等）→ Laravel へ振り分け | `modules/app-gateway.bicep` |
-| アプリ基盤 | Container Apps Environment | `cae-azsetup-prod` | 内部限定 (`internal: true`) / ゾーン冗長 | VNet 統合されたコンテナ実行環境 | `modules/container-apps.bicep` |
-| アプリ基盤 | Container App | `ca-azsetup-prod` | `0.5 vCPU / 1Gi` / min 1〜max 5 | Apache + PHP + Laravel コンテナ実行（`/api/*`, `/app/*` 等） | `modules/container-apps.bicep` |
-| コンテナ | Azure Container Registry (+ RBAC) | `crazsetupprod<hash>` | `Standard` / 管理者キー有効 + `AcrPull` | Docker イメージ保管（キーで Push、Managed Identity で Pull） | `modules/acr.bicep` |
-| フロント | Static Web Apps | `stapp-azsetup-prod` | `Standard` / `eastasia` / 公開遮断 | Svelte フロントエンド配信（AppGW ルート `/*` → Private Endpoint 経由） | `modules/static-web-app.bicep` |
-| DB | PostgreSQL Flexible Server (+ DB / Private DNS) | `psql-azsetup-prod-<hash>` | `Standard_D2ds_v4` / v16 / ゾーン冗長 HA / 64GB | メイン DB（初期 DB `appdb`、`snet-db` 委任で完全閉域） | `modules/postgresql.bicep` |
-| キャッシュ | Azure Cache for Redis | `redis-azsetup-prod-<hash>` | `Standard C1` / TLS 1.2 / 公開遮断 | セッション・キャッシュ・キュー用ストア（Private Endpoint 接続） | `modules/redis.bicep` |
-| ストレージ | Storage Account & Blob Container (+ RBAC) | `stazsetup<hash>` (`uploads`) | `Standard_ZRS` / 公開遮断 + `Blob Data Contributor` | アップロード画像・ファイル保存（Private Endpoint 接続） | `modules/storage.bicep` |
-| 機密管理 | Key Vault (+ Secrets / RBAC) | `kv-azsetup-prod-<hash>` | `Standard` / RBAC / パージ保護 90 日 / 公開遮断 | DB・Redis・Storage のパスワード／キー保管と安全参照 | `modules/key-vault.bicep` |
+## 2. はじめての手順（ステップバイステップ）
 
-## 前提条件
-- [Azure CLI (`az`)](https://learn.microsoft.com/cli/azure/install-azure-cli)
-- [Bicep CLI (`bicep`)](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install)
-- [Visual Studio Code](https://code.visualstudio.com/) + 推奨拡張機能（`azure-setup.code-workspace` または `.vscode/extensions.json` に定義済み）
+### ステップ 1：必要なツールを用意する
+以下がインストールされていれば OK です。
+- [Azure CLI (`az`)](https://learn.microsoft.com/cli/azure/install-azure-cli) — Azure をコマンド操作するツール
+- [Bicep CLI (`bicep`)](https://learn.microsoft.com/azure/azure-resource-manager/bicep/install) — 設計図（`.bicep`）をビルドするツール
+- [Visual Studio Code](https://code.visualstudio.com/) — `code azure-setup.code-workspace` で開くと推奨拡張機能が使えます
 
-## セットアップ
-
-### 1. VS Code ワークスペースを開く
-```bash
-code azure-setup.code-workspace
-```
-
-### 2. Azure へログイン・サブスクリプション選択
+### ステップ 2：Azure にログインする
 ```bash
 az login --use-device-code
 az account list --output table
-az account set --subscription "<SUBSCRIPTION_ID_OR_NAME>"
+az account set --subscription "<使用するサブスクリプションIDまたは名前>"
 ```
 
-## 使い方
+### ステップ 3：設定ファイルを確認・編集する
+構築する環境の名前・リージョン・各サービスのプランなどは、すべて **`infra/main.bicepparam`** 1 ファイルにまとまっています。
 
-### ローカル構文チェック・ビルド（Azure ログイン不要）
+よく変更する設定：
+
+| 設定名 | デフォルト値 | 意味 |
+| :--- | :--- | :--- |
+| `namePrefix` | `'azsetup'` | 作成されるリソース名の先頭に付く短い名前（英小文字 2〜8 文字） |
+| `environmentName` | `'prod'` | 環境名（`'dev'` / `'stg'` / `'prod'`） |
+| `enableStaticWebApp` | `true` | `true` で Static Web Apps を作成、`false` で Container Apps のみ構成 |
+| `containerAppPaths` | `['/api/*', '/app/*']` | Laravel（Container Apps）へ振り分ける URL パス一覧 |
+| 各 `...SkuName` など | 本番向け設定 | PostgreSQL・Redis・App Gateway・Container Apps 等のプラン・スペック |
+
+### ステップ 4：設計図にエラーがないかチェックする（Azure ログイン不要）
+設定を書き換えたら、まずローカルで構文チェックを実行します。
 ```bash
 bash scripts/validate.sh
 ```
+`Validation succeeded.` と出れば OK です。
 
-### 変更差分の事前確認（What-If）
-デプロイ・What-If 実行前に、PostgreSQL 管理者パスワードを環境変数へセットしてください。
+### ステップ 5：変更内容を事前確認する（What-If）
+いきなり本番反映せず、「何が作られるか／変わるか」を事前に確認できます。  
+PostgreSQL の管理者パスワードは Git に書かず、実行前に環境変数で渡します。
 ```bash
-export POSTGRES_ADMIN_PASSWORD='<STRONG_PASSWORD>'
+export POSTGRES_ADMIN_PASSWORD='<強固なパスワード>'
 bash scripts/whatif.sh
 ```
 
-### デプロイ（What-If 確認プロンプト付き）
-デプロイ完了後、ローカル確認用のシステム構成ドキュメント（`generated/system-overview.md`）と CI/CD 接続情報（`generated/cicd-credentials.md`）が自動生成されます（`generated/` は `.gitignore` 済み）。
+### ステップ 6：Azure へデプロイする
 ```bash
-export POSTGRES_ADMIN_PASSWORD='<STRONG_PASSWORD>'
+export POSTGRES_ADMIN_PASSWORD='<強固なパスワード>'
 bash scripts/deploy.sh
 ```
+実行すると最初に変更内容の確認プロンプトが出るので、問題なければ承認して進めます。
 
-### ドキュメント・接続情報の再生成／確認
+### ステップ 7：自動生成されたドキュメントを確認する
+デプロイが終わると、ローカル専用の **`generated/`** フォルダに 2 つの Markdown が自動生成されます（`.gitignore` 済みなので Git には載りません）。
+
+- **`generated/system-overview.md`** — 実際に作られた構成図・リソース一覧・URL・CI/CD 用コマンド
+- **`generated/cicd-credentials.md`** — ACR のログイン情報、Static Web Apps のトークン、Laravel `.env` 用スニペット（権限 `600`）
+
+後からドキュメントだけ作り直したい場合や、ターミナルに一覧表示したい場合：
 ```bash
-bash scripts/generate-docs.sh      # generated/ 配下の Markdown 2 ファイルを再生成
-bash scripts/show-outputs.sh       # ターミナル上に接続情報を一覧表示
+bash scripts/generate-docs.sh      # generated/ の 2 ファイルを再生成
+bash scripts/show-outputs.sh       # ターミナル上に接続情報を表示
 ```
 
-### 片付け（Resource Group の削除）
-不要になった環境を削除する場合は、課金を防ぐため Resource Group ごと削除してください。
+### 不要になった環境をまとめて削除する
+リソースはすべて 1 つの Resource Group（既定: `rg-azsetup-prod`）にまとまっているため、以下のコマンドで一括削除できます。
 ```bash
 bash scripts/destroy.sh               # rg-azsetup-prod を削除
 bash scripts/destroy.sh <prefix> <env>
 ```
 
-## ディレクトリ構成
+---
+
+## 3. 作られる Azure リソース一覧
+
+デフォルト設定（`namePrefix = 'azsetup'`、`environmentName = 'prod'`）でデプロイしたときに作られる主なリソースです。
+
+### 入口とネットワーク
+| リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
+| :--- | :--- | :--- | :--- |
+| **Application Gateway + WAF** | 外部からの窓口。攻撃（SQLi・XSS 等）を遮断し、URL パスごとに振り分け | `WAF_v2` / 最小 1〜最大 5 | `modules/app-gateway.bicep` |
+| **Public IP** | Application Gateway に割り当てる固定のグローバル IP | `Standard` / 静的 / ゾーン冗長 | `modules/app-gateway.bicep` |
+| **Virtual Network (VNet) + NSG** | Azure 内の専用ネットワーク（4 つのサブネットに分割し通信を制限） | `10.0.0.0/16` / NSG ×3 | `modules/network.bicep` |
+| **Private Endpoint + Private DNS** | DB・Redis・Storage・Key Vault・SWA をインターネットから遮断し内部接続する仕組み | 最大 4 箇所（SWA オフ時は 3） | `modules/private-endpoint.bicep` |
+
+### アプリとフロントエンド
+| リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
+| :--- | :--- | :--- | :--- |
+| **Container Apps** | Apache + PHP + Laravel のコンテナを動かす実行基盤（自動スケール対応） | `0.5 vCPU / 1Gi` / 1〜5 台 | `modules/container-apps.bicep` |
+| **Azure Container Registry (ACR)** | Docker イメージを保存する専用レジストリ（Push はキー、Pull は自動認証） | `Standard` | `modules/acr.bicep` |
+| **Static Web Apps** | Svelte などの静的サイトを配信（`enableStaticWebApp = false` で作成スキップ） | `Standard` / `eastasia` | `modules/static-web-app.bicep` |
+
+### データとファイル保管
+| リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
+| :--- | :--- | :--- | :--- |
+| **PostgreSQL Flexible Server** | アプリのメインデータベース（初期 DB `appdb` を自動作成・完全閉域） | v16 / `Standard_D2ds_v4` / 64GB / HA | `modules/postgresql.bicep` |
+| **Azure Cache for Redis** | キャッシュ・セッション・キュー用の高速メモリ DB（TLS 暗号化・完全閉域） | `Standard C1` (1GB) | `modules/redis.bicep` |
+| **Blob Storage** | ユーザーがアップロードした画像やファイルを保存（`uploads` コンテナ作成） | `Standard_ZRS` / 完全閉域 | `modules/storage.bicep` |
+
+### セキュリティ・管理・監視
+| リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
+| :--- | :--- | :--- | :--- |
+| **Resource Group** | このプロジェクトの全リソースをひとまとめにする管理用の箱 | `rg-azsetup-prod` (`japaneast`) | `infra/main.bicep` |
+| **Key Vault** | DB・Redis・Storage のパスワードやキーを安全に保管する金庫 | `Standard` / RBAC / 90 日保護 | `modules/key-vault.bicep` |
+| **Managed Identity** | Container Apps がパスワードなしで ACR・Key Vault・Blob に接続するための ID | User-Assigned | `modules/identity.bicep` |
+| **Log Analytics** | アプリの標準出力ログや Application Gateway のアクセスログを集約 | `PerGB2018` / 90 日保持 | `modules/log-analytics.bicep` |
+
+---
+
+## 4. フォルダ構成
+
 ```text
 .
-├── .devcontainer/
-│   └── devcontainer.json
-├── .vscode/
-│   ├── extensions.json
-│   └── settings.json
-├── infra/
-│   ├── main.bicep
-│   ├── main.bicepparam
-│   └── modules/
+├── infra/                       # Azure インフラの設計図（Bicep）
+│   ├── main.bicep               # 全体をまとめるメイン設計図
+│   ├── main.bicepparam          # ★ 普段編集する設定ファイル（名前・プラン・パス等）
+│   └── modules/                 # リソースごとの部品ファイル（12 モジュール）
 │       ├── acr.bicep
 │       ├── app-gateway.bicep
 │       ├── container-apps.bicep
@@ -119,16 +159,14 @@ bash scripts/destroy.sh <prefix> <env>
 │       ├── redis.bicep
 │       ├── static-web-app.bicep
 │       └── storage.bicep
-├── scripts/
-│   ├── deploy.sh
-│   ├── destroy.sh
-│   ├── show-outputs.sh
-│   ├── validate.sh
-│   └── whatif.sh
-├── .editorconfig
-├── .gitignore
-├── AGENTS.md
-├── README.md
-├── azure-setup.code-workspace
-└── bicepconfig.json
+├── scripts/                     # よく使う操作をまとめたコマンド集
+│   ├── validate.sh              # 構文チェック＆ビルド
+│   ├── whatif.sh                # デプロイ前の差分確認
+│   ├── deploy.sh                # デプロイ実行（完了後にドキュメント自動生成）
+│   ├── generate-docs.sh         # generated/ 配下のドキュメントを再生成
+│   ├── show-outputs.sh          # 接続情報をターミナルに表示
+│   └── destroy.sh               # Resource Group ごと削除
+├── generated/                   # デプロイ後にローカル生成されるドキュメント（.gitignore 済み）
+├── README.md                    # このガイド
+└── bicepconfig.json             # Bicep の静的チェックルール設定
 ```
