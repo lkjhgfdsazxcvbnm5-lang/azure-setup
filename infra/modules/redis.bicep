@@ -1,22 +1,17 @@
 // =============================================================================
-// redis.bicep — Azure Cache for Redis（セッション・キャッシュ・キュー基盤）
+// redis.bicep — キャッシュ・セッション保存先（Azure Cache for Redis）
 // =============================================================================
-// @summary Laravel の SESSION_DRIVER / CACHE_STORE / QUEUE_CONNECTION に利用する
-//          マネージド Redis を構築し、Private Endpoint 経由のみの閉域アクセスに制限する。
+// 【このファイルで作るもの】
+//   Laravel のセッション・キャッシュ・キューで使うマネージド Redis を作成します。
 //
-// @see Azure Private Link を使用した Azure Cache for Redis:
-//      https://learn.microsoft.com/ja-jp/azure/azure-cache-for-redis/cache-private-link
-// @see Azure Cache for Redis のネットワーク分離オプション:
-//      https://learn.microsoft.com/ja-jp/azure/azure-cache-for-redis/cache-network-isolation
+// 【ポイント】
+//   ・暗号化されていない 6379 ポートは閉じ、暗号化済みの 6380 ポート（TLS）のみ許可します
+//   ・インターネットからの直接接続をオフにし、VNet 内（Private Endpoint）経由のみ許可します
+//   ・アクセスキーは自動で Key Vault へ保存され、Laravel へ安全に渡されます
 //
-// @note 【SKU と可用性】
-//       - Standard C1（1 GB メモリ）: プライマリ＋レプリカの 2 ノード構成（SLA 保証あり）
-//       ※ 将来的な新規本格運用では後継の Azure Managed Redis への移行も公式推奨されている
-//
-// @note 【セキュリティ設定】
-//       - enableNonSslPort: false → 非暗号化 6379 ポートを閉じ、TLS 6380 ポートのみ許可
-//       - publicNetworkAccess: 'Disabled' → VNet の Private Endpoint（snet-pe）経由のみ許可
-//       - アクセスキーは key-vault.bicep で自動的に Key Vault シークレットへ格納される
+// 【参考リンク（Microsoft 公式ドキュメント）】
+//   @see https://learn.microsoft.com/ja-jp/azure/azure-cache-for-redis/cache-private-link
+//   @see https://learn.microsoft.com/ja-jp/azure/azure-cache-for-redis/cache-network-isolation
 // =============================================================================
 
 @description('Azure Cache for Redis の配置先リージョン。')

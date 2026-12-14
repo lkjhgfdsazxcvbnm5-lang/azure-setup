@@ -1,32 +1,19 @@
 // =============================================================================
-// container-apps.bicep — Azure Container Apps（Apache + PHP + Laravel 実行基盤）
+// container-apps.bicep — Laravel コンテナ実行基盤（Azure Container Apps）
 // =============================================================================
-// @summary Docker コンテナ（Apache + PHP + Laravel）を実行する「Container Apps 環境」と
-//          「Container App 本体」を VNet 内部限定・ゾーン冗長で構築し、
-//          Key Vault 参照シークレットと Laravel 標準環境変数を自動注入する。
+// 【このファイルで作るもの】
+//   Apache + PHP + Laravel の Docker コンテナを動かす実行基盤を作成し、
+//   DB・Redis・Blob Storage の接続先を環境変数（.env と同じ名前）へ自動設定します。
 //
-// @see Azure Container Apps でシークレットを管理する（Key Vault 参照）:
-//      https://learn.microsoft.com/ja-jp/azure/container-apps/manage-secrets
-// @see Azure Container Apps で環境変数を管理する:
-//      https://learn.microsoft.com/ja-jp/azure/container-apps/environment-variables
-// @see Azure Container Apps のコンテナー設定（ACR レジストリ連携）:
-//      https://learn.microsoft.com/ja-jp/azure/container-apps/containers
+// 【ポイント】
+//   ・外部からは直接アクセスできず、入口の Application Gateway からの通信だけを受け付けます
+//   ・パスワード類は Key Vault から起動時に自動取得するため、平文で保存しません
+//   ・初回デプロイ時はサンプルイメージで起動し、後から自作の Laravel イメージへ差し替えます
 //
-// @note 【本番向けのポイント】
-//       1. 内部限定（internal: true）
-//          インターネットから直接到達できず、Application Gateway (WAF_v2) 経由の
-//          containerAppPaths（/api/*, /app/* 等）のみを受け付ける。
-//       2. ゾーン冗長（zoneRedundant: true）& minReplicas: 1
-//          3 ゾーン分散による可用性確保＋常時 1 台待機でコールドスタート遅延を防ぐ。
-//       3. パスワードレス ACR Pull & Key Vault URI 参照
-//          - registries: User-Assigned Managed Identity（AcrPull 権限）でイメージ取得
-//          - secrets   : Key Vault URI 参照（Managed Identity で実行時に安全取得）
-//          - env       : Laravel 標準変数名（DB_* / REDIS_* / AZURE_STORAGE_*）で自動注入
-//
-// @note 【初回デプロイから自作イメージへの切り替え手順】
-//       1) Bicep デプロイ時は仮イメージ（containerapps-helloworld）で起動成功させる
-//       2) `bash scripts/show-outputs.sh` で ACR 情報を確認し、Laravel イメージを docker push
-//       3) `az containerapp update` でイメージを差し替えると、最初から環境変数が揃った状態で起動する
+// 【参考リンク（Microsoft 公式ドキュメント）】
+//   @see https://learn.microsoft.com/ja-jp/azure/container-apps/manage-secrets
+//   @see https://learn.microsoft.com/ja-jp/azure/container-apps/environment-variables
+//   @see https://learn.microsoft.com/ja-jp/azure/container-apps/containers
 // =============================================================================
 
 @description('Container Apps の配置先リージョン。')
@@ -59,7 +46,7 @@ param managedIdentityClientId string
 param acrLoginServer string
 
 @description('初期デプロイするコンテナイメージ名。')
-// 初回デプロイ時に ACR が空でも失敗しないよう Microsoft 公式テストイメージ（linux/amd64）を指定
+// 初回デプロイ時に ACR が空でも成功するよう、Microsoft 公式のサンプルイメージ（linux/amd64）を指定
 // ※ Container Apps は linux/amd64（x86_64）イメージが必須（ARM64 環境でビルドする場合は --platform linux/amd64）
 param containerImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 

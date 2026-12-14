@@ -1,23 +1,16 @@
 // =============================================================================
-// identity.bicep — User-Assigned Managed Identity（アプリ専用の自動認証 ID）
+// identity.bicep — アプリ専用の自動認証 ID（Managed Identity）
 // =============================================================================
-// @summary Container Apps が Key Vault / ACR / Blob Storage へパスワードレス認証するための
-//          User-Assigned Managed Identity（Azure 上の専用サービスアカウント）を作成する。
+// 【このファイルで作るもの】
+//   Container Apps（Laravel）がパスワードなしで Key Vault・ACR・Blob Storage に
+//   接続するための「Azure 専用の身分証（Managed Identity）」を作成します。
 //
-// @see マネージド ID の概要:
-//      https://learn.microsoft.com/ja-jp/entra/identity/managed-identities-azure-resources/overview
+// 【ポイント】
+//   ・アプリ本体より先にこの ID を作っておくことで、権限付与 → アプリ作成が 1 回で完了します
+//   ・Managed Identity 自体の作成・維持は無料です
 //
-// @note 【なぜ SystemAssigned ではなく UserAssigned を使うのか？】
-//       SystemAssigned（Container App 作成と同時に自動生成される ID）を使うと、
-//       Container App 本体が完成するまで principalId が確定しないため、
-//       「Key Vault / ACR に権限を付けてから Container App を作る」という順序が組めず
-//       初回デプロイが権限エラーで失敗する（いわゆる鶏と卵問題）。
-//       UserAssigned なら独立リソースとして先に作成できるため、
-//       1) ID 作成 → 2) Key Vault / ACR / Blob へ RBAC 付与 → 3) Container App 作成
-//       の順で 1 回のデプロイで確実に成功させられる。
-//
-// @note 【課金】
-//       Managed Identity 自体の作成・維持は無料。
+// 【参考リンク（Microsoft 公式ドキュメント）】
+//   @see https://learn.microsoft.com/ja-jp/entra/identity/managed-identities-azure-resources/overview
 // =============================================================================
 
 @description('ユーザー割り当てマネージド ID の配置先リージョン。')
@@ -36,7 +29,7 @@ param tags object
 
 // -----------------------------------------------------------------------------
 // User-Assigned Managed Identity 本体
-// 命名規則（Azure Cloud Adoption Framework）: id-<prefix>-<env>
+// リソース名: id-<prefix>-<env>
 // -----------------------------------------------------------------------------
 resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' = {
   name: 'id-${namePrefix}-${environmentName}'
@@ -45,13 +38,10 @@ resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-
 }
 
 // -----------------------------------------------------------------------------
-// 出力値（3 種類の ID の使い分け）
-// - id          : ARM リソース ID（/subscriptions/.../userAssignedIdentities/...）
-//                 → Container Apps の identity / registries / secrets 紐づけに使用
-// - principalId : Microsoft Entra ID 上のオブジェクト ID（GUID）
-//                 → Role Assignment（RBAC 権限付与）の principalId に使用
-// - clientId    : アプリケーション（クライアント）ID（GUID）
-//                 → コンテナ内環境変数 AZURE_CLIENT_ID に渡して SDK へ ID を明示
+// 他のモジュールへ渡す 3 種類の ID
+// - id          : Container Apps にこの身分証を割り当てるときに使用
+// - principalId : Key Vault / ACR / Blob Storage へのアクセス権限を付けるときに使用
+// - clientId    : アプリ内の環境変数 AZURE_CLIENT_ID に渡す ID
 // -----------------------------------------------------------------------------
 output id string = managedIdentity.id
 output name string = managedIdentity.name

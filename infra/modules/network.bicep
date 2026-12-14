@@ -1,29 +1,20 @@
 // =============================================================================
-// network.bicep — Virtual Network（仮想ネットワーク）& NSG（通信制御）
+// network.bicep — 仮想ネットワーク（VNet）と通信ルール（NSG）
 // =============================================================================
-// @summary システム全体を収容する VNet（10.0.0.0/16）と、役割ごとに分離した
-//          4 つのサブネット・3 つの NSG（サブネット単位のファイアウォール）を構築する。
+// 【このファイルで作るもの】
+//   全リソースを収容する専用ネットワーク（10.0.0.0/16）を 4 つの部屋（サブネット）に分け、
+//   不要な通信を遮断するファイアウォール（NSG）を設定します。
 //
-// @see Application Gateway の概要とネットワーク要件:
-//      https://learn.microsoft.com/ja-jp/azure/application-gateway/overview
-// @see PostgreSQL Flexible Server の VNet 統合（サブネット委任）:
-//      https://learn.microsoft.com/ja-jp/azure/postgresql/network/concepts-networking-private
-// @see Private Endpoint とネットワークポリシー:
-//      https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-overview
+// 【サブネットの役割】
+//   ・snet-appgw (10.0.0.0/24) : 入口の Application Gateway 専用
+//   ・snet-aca   (10.0.2.0/23) : Laravel コンテナ（Container Apps）専用
+//   ・snet-db    (10.0.4.0/24) : PostgreSQL データベース専用
+//   ・snet-pe    (10.0.5.0/24) : Private Endpoint（Redis / Blob / Key Vault / SWA）専用
 //
-// @note 【サブネット設計（IP アドレス割り当て）】
-//       | サブネット名  | CIDR         | 利用可能 IP | 用途・制約 |
-//       | snet-appgw   | 10.0.0.0/24  | 251         | Application Gateway 専用（他リソース混在不可） |
-//       | snet-aca     | 10.0.2.0/23  | 507         | Container Apps 委任専用（ゾーン冗長では /23 以上必須） |
-//       | snet-db      | 10.0.4.0/24  | 251         | PostgreSQL Flexible Server 委任専用 |
-//       | snet-pe      | 10.0.5.0/24  | 251         | Private Endpoint 専用（Blob / Redis / Key Vault / SWA） |
-//
-// @note 【多層防御の通信経路】
-//       Internet → [snet-appgw (80/443)]
-//                     ├─► [snet-pe]  (Static Web Apps / HTTPS:443)
-//                     └─► [snet-aca (80/443)]
-//                            ├─► [snet-db (5432)] (PostgreSQL)
-//                            └─► [snet-pe]        (Redis:6380 / Blob:443 / Key Vault:443)
+// 【参考リンク（Microsoft 公式ドキュメント）】
+//   @see https://learn.microsoft.com/ja-jp/azure/application-gateway/overview
+//   @see https://learn.microsoft.com/ja-jp/azure/postgresql/network/concepts-networking-private
+//   @see https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-overview
 // =============================================================================
 
 @description('仮想ネットワークおよび NSG の配置先リージョン。')

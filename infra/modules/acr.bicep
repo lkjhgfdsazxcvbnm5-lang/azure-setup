@@ -1,26 +1,18 @@
 // =============================================================================
-// acr.bicep — Azure Container Registry（プライベート Docker イメージ置き場）
+// acr.bicep — Docker イメージ置き場（Azure Container Registry）
 // =============================================================================
-// @summary Apache + PHP + Laravel の Docker イメージを格納するプライベートレジストリを作成し、
-//          Container Apps からのパスワードレス Pull 権限（AcrPull）を自動付与する。
+// 【このファイルで作るもの】
+//   Laravel アプリの Docker イメージを保存する専用レジストリ（ACR）を作成し、
+//   Container Apps からパスワードなしでイメージを取得できる権限（AcrPull）を付けます。
 //
-// @see ACR のマネージド ID 認証（パスワードレス Pull）:
-//      https://learn.microsoft.com/ja-jp/azure/container-registry/container-registry-authentication-managed-identity
-// @see Azure Container Registry の組み込みロール概要（AcrPull / AcrPush）:
-//      https://learn.microsoft.com/ja-jp/azure/container-registry/container-registry-rbac-built-in-roles-overview
+// 【ポイント】
+//   ・Push（アップロード）: 開発 PC や CI/CD からユーザー名＋パスワードで docker push 可能
+//   ・Pull（ダウンロード）: Container Apps は Managed Identity で自動認証するためパスワード不要
+//   ・プラン目安: Basic（10GB）/ Standard（100GB）/ Premium（閉域化対応）
 //
-// @note 【Push と Pull の認証分離】
-//       - 開発者・CI からの docker push:
-//         adminUserEnabled: true により、ユーザー名＆パスワード（キー）で
-//         `docker login` / `docker push` を手軽に実行可能（scripts/show-outputs.sh で表示）。
-//       - Container Apps からの docker pull:
-//         Managed Identity に「AcrPull」（読み取り専用）ロールを付与しているため、
-//         Container Apps 側に ACR パスワードを持たずに安全にイメージを取り込める。
-//
-// @note 【SKU の選び方】
-//       - Standard: 100 GB ストレージ・本番向け帯域（デフォルト）
-//       - Basic   : 10 GB
-//       - Premium : ACR 自体も Private Endpoint で完全閉域化したい場合に必要
+// 【参考リンク（Microsoft 公式ドキュメント）】
+//   @see https://learn.microsoft.com/ja-jp/azure/container-registry/container-registry-authentication-managed-identity
+//   @see https://learn.microsoft.com/ja-jp/azure/container-registry/container-registry-rbac-built-in-roles-overview
 // =============================================================================
 
 @description('Azure Container Registry の配置先リージョン。')
@@ -54,7 +46,7 @@ param managedIdentityPrincipalId string
 // ACR 名は「英数字のみ・5〜50 文字・グローバルで一意」（ハイフン不可）
 var acrName = take('cr${toLower(namePrefix)}${toLower(environmentName)}${uniqueString(resourceGroup().id)}', 50)
 
-// Azure 組み込みロール「AcrPull」（イメージとタグの読み取り専用データプレーン権限）
+// Azure の組み込みロール「AcrPull」（イメージの読み取り専用権限）
 // @see https://learn.microsoft.com/ja-jp/azure/container-registry/container-registry-rbac-built-in-roles-overview
 var acrPullRoleId = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 

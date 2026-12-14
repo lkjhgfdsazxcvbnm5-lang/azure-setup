@@ -1,32 +1,20 @@
 // =============================================================================
-// main.bicep — 全体の親設計図（エントリーポイント）
+// main.bicep — 全体をまとめるメイン設計図
 // =============================================================================
-// @summary 1 回のデプロイ操作で「Resource Group（箱）」を作成し、その中に
-//          Svelte (Static Web Apps) + Apache/PHP/Laravel (Container Apps) の
-//          本番閉域アーキテクチャ一式を依存関係順に自動構築する。
-//          全リソースのプラン（SKU・スペック）は infra/main.bicepparam から変更可能。
+// 【このファイルで作るもの】
+//   Resource Group（管理用の箱）を作成し、その中に Laravel + Svelte アプリ用の
+//   Azure リソース一式を正しい順番で自動構築します。
 //
-// @see Azure Application Gateway（入口・パスベースルーティング）:
-//      https://learn.microsoft.com/ja-jp/azure/application-gateway/url-route-overview
-// @see Azure Private Link / Private Endpoint 概要:
-//      https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-overview
-// @see Azure Container Apps シークレット管理（Key Vault 参照）:
-//      https://learn.microsoft.com/ja-jp/azure/container-apps/manage-secrets
-// @see Azure リソースのマネージド ID:
-//      https://learn.microsoft.com/ja-jp/entra/identity/managed-identities-azure-resources/overview
+// 【ポイント】
+//   ・普段の設定変更（名前・プラン・SWA のオン／オフ等）は infra/main.bicepparam で行います
+//   ・このファイルが infra/modules/ 配下の 12 個の部品ファイルを順番に呼び出します
+//   ・全リソースを 1 つの Resource Group にまとめるため、削除も一括で行えます
 //
-// 【全体の構成イメージ】
-//   [ユーザー]
-//      └─► Application Gateway + WAF_v2 (パブリック入口・パスベースルーティング)
-//             └─► [VNet: 10.0.0.0/16]
-//                   ├─► (/* ルート)         Static Web Apps (Svelte / Private Endpoint 経由で完全閉域)
-//                   └─► (/api/*, /app/* 等) Container Apps (Apache + PHP + Laravel / 内部限定)
-//                         ├─► ACR (Docker イメージ取得: Managed Identity 認証)
-//                         ├─► Key Vault (Private Endpoint 経由でパスワード取得)
-//                         ├─► PostgreSQL Flexible Server (snet-db に完全閉域)
-//                         ├─► Redis (Private Endpoint 経由で完全閉域)
-//                         ├─► Blob Storage (Private Endpoint 経由で完全閉域)
-//                         └─► Log Analytics (アプリ＆AppGW ログ集約)
+// 【参考リンク（Microsoft 公式ドキュメント）】
+//   @see https://learn.microsoft.com/ja-jp/azure/application-gateway/url-route-overview
+//   @see https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-overview
+//   @see https://learn.microsoft.com/ja-jp/azure/container-apps/manage-secrets
+//   @see https://learn.microsoft.com/ja-jp/entra/identity/managed-identities-azure-resources/overview
 // =============================================================================
 
 // サブスクリプションスコープで実行することで、Resource Group 自体の作成から一括で行える

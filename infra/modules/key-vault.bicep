@@ -1,27 +1,19 @@
 // =============================================================================
-// key-vault.bicep — Azure Key Vault（パスワード・アクセスキーの金庫）
+// key-vault.bicep — パスワード・キーの金庫（Azure Key Vault）
 // =============================================================================
-// @summary DB パスワード・Redis プライマリキー・Blob Storage アクセスキーを一元保管し、
-//          Container Apps の Managed Identity へ読み取り専用 RBAC 権限を付与する。
+// 【このファイルで作るもの】
+//   DB パスワード・Redis キー・Blob Storage キーをまとめて安全に保管する金庫（Key Vault）を
+//   作成し、Container Apps が読み取れる権限を自動で付与します。
 //
-// @see Azure Key Vault のソフト削除とパージ保護:
-//      https://learn.microsoft.com/ja-jp/azure/key-vault/general/soft-delete-overview
-// @see Container Apps からの Key Vault シークレット参照:
-//      https://learn.microsoft.com/ja-jp/azure/container-apps/manage-secrets
-// @see Private Endpoint の DNS ゾーン値（vault / privatelink.vaultcore.azure.net）:
-//      https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
+// 【ポイント】
+//   ・アプリの設定画面にパスワードを直書きせず、金庫の URL だけを参照する安全な仕組みです
+//   ・誤って削除しても 90 日間は復元できる保護機能（ソフト削除・パージ保護）を有効にしています
+//   ・インターネットからの直接アクセスは遮断し、VNet 内からのみ読み取れます
 //
-// @note 【なぜ Key Vault 経由で Container Apps に渡すのか？】
-//       Container Apps にパスワードを直書きすると、ローテーション時に再デプロイが必要になり
-//       監査ログも追いづらい。Key Vault に集約して URI 参照することで、
-//       1) 機密情報のライフサイクル管理を 1 か所に集約できる
-//       2) 誰がいつシークレットを読んだかの監査ログが残る
-//       3) テンプレート・環境変数に平文キーを一切残さない
-//
-// @note 【パージ保護（enablePurgeProtection: true）の注意点】
-//       本番セキュリティのベストプラクティスとして有効化しているが、
-//       Resource Group を削除しても 90 日間は同じ Key Vault 名を再利用できない。
-//       本テンプレートでは uniqueString(resourceGroup().id) を使うため別 RG なら衝突しない。
+// 【参考リンク（Microsoft 公式ドキュメント）】
+//   @see https://learn.microsoft.com/ja-jp/azure/key-vault/general/soft-delete-overview
+//   @see https://learn.microsoft.com/ja-jp/azure/container-apps/manage-secrets
+//   @see https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
 // =============================================================================
 
 @description('Key Vault の配置先リージョン。')
@@ -106,9 +98,8 @@ resource kvSecretsUserRole 'Microsoft.Authorization/roleAssignments@2022-04-01' 
 }
 
 // -----------------------------------------------------------------------------
-// 3. 各種シークレットの自動登録
-//    publicNetworkAccess: 'Disabled' でも、Bicep（ARM コントロールプレーン）経由での
-//    シークレット書き込みは正常に実行される
+// 3. パスワード・キーの自動登録
+//    外部公開をオフにしていても、Bicep デプロイ時だけは安全に初期値を書き込めます
 // -----------------------------------------------------------------------------
 resource dbPasswordSecret 'Microsoft.KeyVault/vaults/secrets@2026-05-15' = {
   parent: keyVault

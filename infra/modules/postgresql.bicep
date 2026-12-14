@@ -1,22 +1,17 @@
 // =============================================================================
-// postgresql.bicep — Azure Database for PostgreSQL Flexible Server（DB 基盤）
+// postgresql.bicep — データベース（PostgreSQL Flexible Server）
 // =============================================================================
-// @summary Laravel アプリ用の PostgreSQL 16 サーバーと初期データベース（appdb）を
-//          VNet の委任サブネット（snet-db）に完全閉域・ゾーン冗長 HA で構築する。
+// 【このファイルで作るもの】
+//   Laravel アプリ用の PostgreSQL 16 サーバーと、初期データベース（appdb）を作成します。
 //
-// @see PostgreSQL Flexible Server のプライベートアクセス（VNet 統合）:
-//      https://learn.microsoft.com/ja-jp/azure/postgresql/network/concepts-networking-private
-// @see Private DNS ゾーン名（privatelink.postgres.database.azure.com）:
-//      https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
+// 【ポイント】
+//   ・専用サブネット（snet-db）の内側に直接配置するため、外部からは一切アクセスできません
+//   ・同じ VNet 内（Container Apps）からホスト名で接続できるよう、専用の Private DNS も同時作成します
+//   ・ストレージ自動拡張と自動バックアップを有効にし、容量不足や障害に備えています
 //
-// @note 【なぜ Private Endpoint ではなく VNet 統合（サブネット委任）なのか？】
-//       PostgreSQL Flexible Server は専用サブネット（snet-db）へ直接配置できるため、
-//       Private Endpoint の追加料金なしでパブリック IP 一切なしの完全閉域を実現できる。
-//       ただし同じ VNet 内（Container Apps）から名前解決するために、
-//       専用の Private DNS Zone と VNet Link の作成が必須となる。
-//
-// @note 【SKU とコスト調整】
-//       - 本番デフォルト: Standard_D2ds_v4 (GeneralPurpose: 2 vCPU / 8 GB RAM) + ZoneRedundant HA
+// 【参考リンク（Microsoft 公式ドキュメント）】
+//   @see https://learn.microsoft.com/ja-jp/azure/postgresql/network/concepts-networking-private
+//   @see https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
 // =============================================================================
 
 @description('PostgreSQL フレキシブルサーバーの配置先リージョン。')

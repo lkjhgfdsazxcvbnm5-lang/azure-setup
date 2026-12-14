@@ -1,22 +1,19 @@
 // =============================================================================
-// storage.bicep — Azure Storage Account / Blob Storage（ファイル保存基盤）
+// storage.bicep — 画像・ファイル保存先（Blob Storage）
 // =============================================================================
-// @summary Laravel アプリからアップロードされる画像・PDF・添付ファイル等を保存する
-//          Blob Storage と初期コンテナ（uploads）を完全閉域構成で作成する。
+// 【このファイルで作るもの】
+//   Laravel アプリからアップロードされる画像・PDF・添付ファイルを保存する
+//   Storage Account と、初期フォルダ（uploads コンテナ）を作成します。
 //
-// @see Azure Storage のプライベート エンドポイントを使用する:
-//      https://learn.microsoft.com/ja-jp/azure/storage/common/storage-private-endpoints
-// @see Azure Storage の仮想ネットワーク規則とファイアウォール:
-//      https://learn.microsoft.com/ja-jp/azure/storage/common/storage-network-security-virtual-networks
-// @see Private Endpoint の DNS ゾーン値（blob / privatelink.blob.core.windows.net）:
-//      https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
+// 【ポイント】
+//   ・インターネットからの直接アクセスを完全に禁止し、社内ネットワーク内からのみ接続できます
+//   ・通信はすべて HTTPS（TLS 1.2 以上）を強制し、匿名公開もオフにしています
+//   ・Container Apps の Managed Identity へ読み書き権限も自動で付与します
 //
-// @note 【本番向けのセキュリティ＆可用性設定】
-//       - Standard_ZRS（ゾーン冗長）: 同一リージョン内の 3 つの可用性ゾーンへ同期複製
-//       - publicNetworkAccess: 'Disabled' + networkAcls.defaultAction: 'Deny'
-//         → インターネットからの直アクセスを完全遮断（Private Endpoint 経由のみ）
-//       - RBAC（Storage Blob Data Contributor）を Container Apps の Managed Identity へ自動付与
-//         → アクセスキー方式（Key Vault 経由）だけでなく、将来の完全キーレス接続にも対応
+// 【参考リンク（Microsoft 公式ドキュメント）】
+//   @see https://learn.microsoft.com/ja-jp/azure/storage/common/storage-private-endpoints
+//   @see https://learn.microsoft.com/ja-jp/azure/storage/common/storage-network-security-virtual-networks
+//   @see https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
 // =============================================================================
 
 @description('ストレージアカウントの配置先リージョン。')
@@ -96,9 +93,8 @@ resource blobContainer 'Microsoft.Storage/storageAccounts/blobServices/container
 }
 
 // -----------------------------------------------------------------------------
-// 4. Managed Identity への RBAC ロール割り当て
-//    name に guid(対象リソースID, 付与先ID, ロールID) を使うことで、
-//    何度再デプロイしても同じ割り当て ID になり冪等性（重複エラー防止）が保たれる
+// 4. Managed Identity へのアクセス権限付与
+//    同じ組み合わせなら毎回同じ ID になるよう guid() を使い、再デプロイ時の重複エラーを防ぎます
 // -----------------------------------------------------------------------------
 resource blobRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(storageAccount.id, managedIdentityPrincipalId, blobDataContributorRoleId)

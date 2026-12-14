@@ -1,27 +1,17 @@
 // =============================================================================
-// private-endpoint.bicep — Private Endpoint + Private DNS 共通モジュール
+// private-endpoint.bicep — 閉域接続セット（Private Endpoint + Private DNS）
 // =============================================================================
-// @summary Blob Storage / Redis / Key Vault / Static Web Apps などの PaaS サービスを
-//          パブリックインターネットから完全に切り離し、VNet 内のプライベート IP 経由のみで
-//          接続できるようにするための再利用可能モジュール。
+// 【このファイルで作るもの】
+//   Blob Storage・Redis・Key Vault・Static Web Apps をインターネットから切り離し、
+//   社内ネットワーク（VNet）の内側だけで通信できるようにする共通部品です。
 //
-// @see プライベート エンドポイントとは（Azure Private Link）:
-//      https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-overview
-// @see サービスごとのプライベート DNS ゾーン名・groupId 一覧:
-//      https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
+// 【ポイント】
+//   ・1 回の呼び出しで「Private Endpoint（内部の接続口）」と「Private DNS（名前解決）」をまとめて作ります
+//   ・アプリ側は普段通りのホスト名で接続するだけで、自動的に閉域ネットワーク経由の通信になります
 //
-// @note 【このモジュールが作成する 4 つのリソースと接続の仕組み】
-//       1. Private DNS Zone       : サービス専用の名前解決ゾーン（例: privatelink.blob.core.windows.net）
-//       2. VNet Link              : VNet 内のリソース（AppGW / Container Apps）が上記 DNS を引けるよう接続
-//       3. Private Endpoint       : snet-pe サブネット内にプライベート IP（10.0.5.x）を持つ口を作成
-//       4. Private DNS Zone Group : Private Endpoint の IP を DNS A レコードへ自動登録
-//
-//       これにより、アプリ側は普段と同じ FQDN（例: stxxxx.blob.core.windows.net）へ接続するだけで、
-//       VNet 内 DNS が自動的に 10.0.5.x を返し、Microsoft バックボーン閉域網だけで通信が完結する。
-//
-// @note 【クロスリージョン制約】
-//       Private Endpoint 自体は必ず VNet と同じリージョン（japaneast）に配置する必要がある。
-//       接続先リソース（例: eastasia の Static Web Apps）は別リージョンでも接続可能。
+// 【参考リンク（Microsoft 公式ドキュメント）】
+//   @see https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-overview
+//   @see https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
 // =============================================================================
 
 @description('Private Endpoint の配置先リージョン。')
@@ -65,9 +55,8 @@ resource privateDnsZone 'Microsoft.Network/privateDnsZones@2024-06-01' = {
 }
 
 // -----------------------------------------------------------------------------
-// 2. Private DNS ゾーンと VNet のリンク
-//    これを紐づけることで VNet 内の DNS リゾルバ（168.63.129.16）が
-//    対象サービスの FQDN を Private Endpoint のプライベート IP に解決できるようになる
+// 2. Private DNS ゾーンと VNet の紐づけ
+//    VNet 内から対象サービスのホスト名を引いたとき、内部 IP が返るようにします
 // -----------------------------------------------------------------------------
 resource vnetLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = {
   parent: privateDnsZone
@@ -85,8 +74,7 @@ resource vnetLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06
 
 // -----------------------------------------------------------------------------
 // 3. Private Endpoint 本体
-//    snet-pe サブネット内に NIC とプライベート IP を確保し、対象 PaaS リソースへ直結する
-//    ※ 同一サブスクリプション内の自己所有リソースなので自動承認（Approved）となる
+//    snet-pe サブネット内に内部 IP を確保し、対象サービスへ直結する口を作ります
 // -----------------------------------------------------------------------------
 resource privateEndpoint 'Microsoft.Network/privateEndpoints@2026-03-01' = {
   name: name

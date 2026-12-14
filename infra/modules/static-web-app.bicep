@@ -1,24 +1,18 @@
 // =============================================================================
-// static-web-app.bicep — Azure Static Web Apps（Svelte フロントエンド配信）
+// static-web-app.bicep — 静的フロントエンド配信（Static Web Apps）
 // =============================================================================
-// @summary Svelte でビルドした静的フロントエンドを配信する Static Web Apps を作成する。
-//          Application Gateway (WAF_v2) のルート（/*）配下に配置し、直接アクセスを遮断する。
+// 【このファイルで作るもの】
+//   Svelte でビルドした画面ファイルを配信する Static Web Apps を作成します。
+//   ※ infra/main.bicepparam で enableStaticWebApp = false にすると作成をスキップします。
 //
-// @see Azure Static Web Apps でのプライベート エンドポイントの構成:
-//      https://learn.microsoft.com/ja-jp/azure/static-web-apps/private-endpoint
-// @see プライベート DNS ゾーン値（staticSites / privatelink.azurestaticapps.net）:
-//      https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
+// 【ポイント】
+//   ・直接のインターネット公開をオフにし、入口の Application Gateway 経由でのみ表示します
+//   ・閉域接続（Private Endpoint）を使うため、プランは Standard を指定します
+//   ・東日本リージョン非対応のため、本体は東アジア（eastasia）に配置します
 //
-// @note 【閉域化（Private Endpoint）の挙動と注意点】
-//       - Standard プラン必須（Free プランでは Private Endpoint を構成できない）
-//       - publicNetworkAccess: 'Disabled' + Private Endpoint を構成すると、
-//         インターネットから *.azurestaticapps.net へ直接アクセスしても 403 になる
-//       - Application Gateway からは HTTPS（443）+ 正しい Host ヘッダーで通信する必要がある
-//       - Private Endpoint 有効時は VNet リージョン経由の配信となる（グローバル CDN 配信は無効化）
-//
-// @note 【リージョン制約】
-//       Static Web Apps のリソース配置は japaneast 非対応のため eastasia を使用。
-//       Private Endpoint 自体は VNet と同じ japaneast に作成するため通信に問題はない。
+// 【参考リンク（Microsoft 公式ドキュメント）】
+//   @see https://learn.microsoft.com/ja-jp/azure/static-web-apps/private-endpoint
+//   @see https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
 // =============================================================================
 
 @description('Static Web Apps の配置先リージョン（japaneast 非対応のため eastasia / westus2 等を指定）。')
@@ -44,7 +38,7 @@ param tags object
 
 // -----------------------------------------------------------------------------
 // Static Web Apps 本体
-// 命名規則（CAF）: stapp-<prefix>-<env>
+// リソース名: stapp-<prefix>-<env>
 // -----------------------------------------------------------------------------
 resource staticWebApp 'Microsoft.Web/staticSites@2025-03-01' = {
   name: 'stapp-${namePrefix}-${environmentName}'

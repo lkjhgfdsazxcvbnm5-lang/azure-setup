@@ -1,20 +1,16 @@
 // =============================================================================
-// log-analytics.bicep — Log Analytics ワークスペース（ログ集約・検索基盤）
+// log-analytics.bicep — ログの集約・検索基盤（Log Analytics）
 // =============================================================================
-// @summary Container Apps（Laravel の標準エラー出力ログ）や Application Gateway
-//          （アクセスログ・パフォーマンスログ・WAF 検知ログ）を集約する監視基盤を作成する。
+// 【このファイルで作るもの】
+//   Laravel アプリの出力ログや、Application Gateway のアクセスログ・WAF 検知ログを
+//   1 か所にまとめて保存・検索できるワークスペースを作成します。
 //
-// @see Log Analytics ワークスペースの概要:
-//      https://learn.microsoft.com/ja-jp/azure/azure-monitor/logs/log-analytics-workspace-overview
+// 【ポイント】
+//   ・デプロイ後は Azure Portal の「ログ」画面からアプリのエラーや通信履歴を検索できます
+//   ・ワークスペースの作成自体は無料で、取り込んだログ容量と保持日数に応じて課金されます
 //
-// @note 【確認方法（デプロイ後）】
-//       Azure Portal でこのワークスペースを開き「ログ」画面から KQL クエリを実行できる。
-//       - Container Apps の標準出力 : `ContainerAppConsoleLogs_CL` テーブル
-//       - AppGW のアクセス・WAF ログ: `AzureDiagnostics` テーブル
-//
-// @note 【課金】
-//       ワークスペース作成自体は無料。取り込んだログ容量（GB）と、
-//       31 日を超えるデータ保持期間に対して従量課金される。
+// 【参考リンク（Microsoft 公式ドキュメント）】
+//   @see https://learn.microsoft.com/ja-jp/azure/azure-monitor/logs/log-analytics-workspace-overview
 // =============================================================================
 
 @description('Log Analytics ワークスペースの配置先リージョン。')
@@ -29,7 +25,7 @@ param namePrefix string
 param environmentName string
 
 @description('ログ保持日数（30〜730 日）。')
-// 対話型データ保持期間（30〜730 日で指定可能。本番想定のため 90 日に設定）
+// ログを残す日数（30〜730 日で設定可能）
 param retentionInDays int = 90
 
 @description('Log Analytics ワークスペースに付与するタグ。')
@@ -37,7 +33,7 @@ param tags object
 
 // -----------------------------------------------------------------------------
 // Log Analytics ワークスペース本体
-// 命名規則（CAF）: log-<prefix>-<env>
+// リソース名: log-<prefix>-<env>
 // -----------------------------------------------------------------------------
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2025-02-01' = {
   name: 'log-${namePrefix}-${environmentName}'
@@ -45,7 +41,7 @@ resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2025-02-01' = {
   tags: tags
   properties: {
     sku: {
-      // 現行の標準従量課金モデル（GB あたりの取り込み課金）
+      // 標準の従量課金プラン（ログ量に応じた課金）
       name: 'PerGB2018'
     }
     retentionInDays: retentionInDays

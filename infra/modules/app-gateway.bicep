@@ -1,32 +1,21 @@
 // =============================================================================
-// app-gateway.bicep — Azure Application Gateway (WAF_v2)（インターネット入口）
+// app-gateway.bicep — インターネット入口＆攻撃防御（Application Gateway + WAF）
 // =============================================================================
-// @summary インターネットからの HTTP リクエストを唯一受け止める Layer 7 ロードバランサー兼
-//          WAF（Web Application Firewall）を構築し、URL パスに応じて
-//          「Static Web Apps（Svelte）」と「Container Apps（Laravel）」へ振り分ける。
+// 【このファイルで作るもの】
+//   外部からのアクセスを唯一受け付ける窓口（Application Gateway）と、
+//   SQLi・XSS などの攻撃をブロックする WAF（Web Application Firewall）を作成します。
 //
-// @see Azure Application Gateway とは:
-//      https://learn.microsoft.com/ja-jp/azure/application-gateway/overview
-// @see URL パス ベースのルーティングの概要:
-//      https://learn.microsoft.com/ja-jp/azure/application-gateway/url-route-overview
-// @see Azure WAF ポリシーの概要（OWASP ルールセット / Prevention モード）:
-//      https://learn.microsoft.com/ja-jp/azure/web-application-firewall/ag/policy-overview
+// 【ルーティングのしくみ（enableStaticWebApp で自動切替）】
+//   ・enableStaticWebApp = true :
+//       /*（デフォルト）       → Static Web Apps（Svelte）
+//       containerAppPaths 該当 → Container Apps（Laravel）
+//   ・enableStaticWebApp = false :
+//       /*（すべてのアクセス） → Container Apps（Laravel）へ直接転送
 //
-// @note 【ルーティングの仕組み（enableStaticWebApp で切り替え）】
-//       - enableStaticWebApp = true（パスベースルーティング）:
-//           ・デフォルト（/* ルート） → Static Web Apps（Svelte / HTTPS:443 / Private Endpoint 経由）
-//           ・containerAppPaths 該当  → Container Apps（Laravel / HTTP:80 / VNet 内部）
-//             ※ デフォルトは ['/api/*', '/app/*']。infra/main.bicepparam から自由に変更可能。
-//       - enableStaticWebApp = false（Basic ルーティング）:
-//           ・すべてのリクエスト（/*）を直接 Container Apps（Laravel / HTTP:80）へ転送
-//       ※ パスベースルーティングでは元の URL パスがそのままバックエンドへ渡されるため、
-//         Laravel 側でも `/api/...` や `/app/...` のルート定義と一致させておくこと。
-//
-// @note 【本番向けの防御・可用性設定】
-//       - WAF_v2 + OWASP 3.2（Prevention モード）: SQLi / XSS 等の攻撃を自動ブロック
-//       - ゾーン冗長（zones: ['1', '2', '3']）   : 単一データセンター障害でも無停止継続
-//       - オートスケール（min 1 〜 max 5）       : トラフィック急増へ自動追従
-//       - 診断ログ転送                           : アクセス・パフォーマンス・WAF ログを Log Analytics へ集約
+// 【参考リンク（Microsoft 公式ドキュメント）】
+//   @see https://learn.microsoft.com/ja-jp/azure/application-gateway/overview
+//   @see https://learn.microsoft.com/ja-jp/azure/application-gateway/url-route-overview
+//   @see https://learn.microsoft.com/ja-jp/azure/web-application-firewall/ag/policy-overview
 // =============================================================================
 
 @description('Application Gateway の配置先リージョン。')
