@@ -212,7 +212,7 @@ EOF
   cat <<EOF
                       ├─► ACR (${ACR_NAME:-<none>} / ${ACR_SKU:-<none>})
                       ├─► Key Vault (${KV_NAME:-<none>} / Private Endpoint)
-                      ├─► PostgreSQL (${PG_NAME:-<none>} / ${PG_SKU:-<none>})
+                      ├─► PostgreSQL (${PG_NAME:-<none>} / ${PG_SKU:-<none>} / Private Endpoint + 固定IP制限)
                       ├─► Redis (${REDIS_NAME:-<none>} / ${REDIS_SKU:-<none>} / Private Endpoint)
                       ├─► Blob Storage (${ST_NAME:-<none>} / ${ST_SKU:-<none>} / Private Endpoint)
                       └─► Log Analytics (${LOG_NAME:-<none>} / ${LOG_RETENTION:-<none>}日保持)

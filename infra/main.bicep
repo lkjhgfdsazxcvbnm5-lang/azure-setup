@@ -175,6 +175,9 @@ param postgresAdminLogin string = 'pgadmin'
 @secure()
 param postgresAdminPassword string
 
+@description('外部から PostgreSQL への接続を許可する固定 IPv4 リスト（空配列なら外部アクセス不可）。')
+param postgresAllowedIps array = []
+
 // 全リソースへ共通で付与する管理用タグ（コスト集計・IaC 管理対象の識別に利用）
 var tags = {
   project: 'azure-setup'
@@ -224,7 +227,7 @@ module logAnalytics 'modules/log-analytics.bicep' = {
   }
 }
 
-// 2-3. 仮想ネットワーク（VNet + 4 サブネット + 3 NSG）
+// 2-3. 仮想ネットワーク（VNet + 3 サブネット + 2 NSG）
 //      @see infra/modules/network.bicep
 module network 'modules/network.bicep' = {
   name: 'network-${namePrefix}-${environmentName}'
@@ -329,7 +332,7 @@ module staticWebAppPrivateEndpoint 'modules/private-endpoint.bicep' = if (enable
 // Step 4: データベース & キャッシュ（すべて VNet 内に完全閉域化）
 // =============================================================================
 
-// 4-1. PostgreSQL Flexible Server（snet-db サブネットへ直接委任）
+// 4-1. PostgreSQL Flexible Server（固定 IP ファイアウォール＋Private Endpoint 併用）
 //      @see infra/modules/postgresql.bicep
 module postgresql 'modules/postgresql.bicep' = {
   name: 'psql-${namePrefix}-${environmentName}'
@@ -339,8 +342,6 @@ module postgresql 'modules/postgresql.bicep' = {
     namePrefix: namePrefix
     environmentName: environmentName
     tags: tags
-    vnetId: network.outputs.vnetId
-    postgresSubnetId: network.outputs.postgresSubnetId
     administratorLogin: postgresAdminLogin
     administratorPassword: postgresAdminPassword
     skuName: postgresSkuName
@@ -348,10 +349,30 @@ module postgresql 'modules/postgresql.bicep' = {
     storageSizeGB: postgresStorageSizeGB
     backupRetentionDays: postgresBackupRetentionDays
     highAvailabilityMode: postgresHighAvailabilityMode
+    allowedIps: postgresAllowedIps
   }
 }
 
-// 4-2. Azure Cache for Redis（TLS 1.2・パブリックアクセス遮断）
+// 4-2. PostgreSQL 用 Private Endpoint（snet-pe に配置し VNet 内からは閉域接続）
+//      @see https://learn.microsoft.com/ja-jp/azure/postgresql/network/concepts-networking-private-link
+module postgresqlPrivateEndpoint 'modules/private-endpoint.bicep' = {
+  name: 'pe-psql-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    name: 'pe-psql-${namePrefix}-${environmentName}'
+    subnetId: network.outputs.privateEndpointSubnetId
+    vnetId: network.outputs.vnetId
+    targetResourceId: postgresql.outputs.id
+    groupIds: [
+      'postgresqlServer'
+    ]
+    privateDnsZoneName: 'privatelink.postgres.database.azure.com'
+    tags: tags
+  }
+}
+
+// 4-3. Azure Cache for Redis（TLS 1.2・パブリックアクセス遮断）
 //      @see infra/modules/redis.bicep
 module redis 'modules/redis.bicep' = {
   name: 'redis-${namePrefix}-${environmentName}'
@@ -367,7 +388,7 @@ module redis 'modules/redis.bicep' = {
   }
 }
 
-// 4-3. Redis 用 Private Endpoint（snet-pe に配置し VNet 内からのみ接続許可）
+// 4-4. Redis 用 Private Endpoint（snet-pe に配置し VNet 内からのみ接続許可）
 //      @see https://learn.microsoft.com/ja-jp/azure/azure-cache-for-redis/cache-private-link
 module redisPrivateEndpoint 'modules/private-endpoint.bicep' = {
   name: 'pe-redis-${namePrefix}-${environmentName}'

@@ -58,6 +58,7 @@ az account set --subscription "<使用するサブスクリプションIDまた�
 | `environmentName` | `'prod'` | 環境名（`'dev'` / `'stg'` / `'prod'`） |
 | `enableStaticWebApp` | `true` | `true` で Static Web Apps を作成、`false` で Container Apps のみ構成 |
 | `containerAppPaths` | `['/api/*', '/app/*']` | Laravel（Container Apps）へ振り分ける URL パス一覧 |
+| `postgresAllowedIps` | `[]`（空） | 外部から PostgreSQL へ接続を許可する固定 IPv4 一覧（空なら VNet 内のみ） |
 | 各 `...SkuName` など | 本番向け設定 | PostgreSQL・Redis・App Gateway・Container Apps 等のプラン・スペック |
 
 ### ステップ 4：設計図にエラーがないかチェックする（Azure ログイン不要）
@@ -112,8 +113,8 @@ bash scripts/destroy.sh <prefix> <env>
 | :--- | :--- | :--- | :--- |
 | **Application Gateway + WAF** | 外部からの窓口。攻撃（SQLi・XSS 等）を遮断し、URL パスごとに振り分け | `WAF_v2` / 最小 1〜最大 5 | `modules/app-gateway.bicep` |
 | **Public IP** | Application Gateway に割り当てる固定のグローバル IP | `Standard` / 静的 / ゾーン冗長 | `modules/app-gateway.bicep` |
-| **Virtual Network (VNet) + NSG** | Azure 内の専用ネットワーク（4 つのサブネットに分割し通信を制限） | `10.0.0.0/16` / NSG ×3 | `modules/network.bicep` |
-| **Private Endpoint + Private DNS** | DB・Redis・Storage・Key Vault・SWA をインターネットから遮断し内部接続する仕組み | 最大 4 箇所（SWA オフ時は 3） | `modules/private-endpoint.bicep` |
+| **Virtual Network (VNet) + NSG** | Azure 内の専用ネットワーク（3 つのサブネットに分割し通信を制限） | `10.0.0.0/16` / NSG ×2 | `modules/network.bicep` |
+| **Private Endpoint + Private DNS** | PostgreSQL・Redis・Storage・Key Vault・SWA を VNet 内部から閉域接続する仕組み | 最大 5 箇所（SWA オフ時は 4） | `modules/private-endpoint.bicep` |
 
 ### アプリとフロントエンド
 | リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
@@ -125,7 +126,7 @@ bash scripts/destroy.sh <prefix> <env>
 ### データとファイル保管
 | リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
 | :--- | :--- | :--- | :--- |
-| **PostgreSQL Flexible Server** | アプリのメインデータベース（初期 DB `appdb` を自動作成・完全閉域） | v16 / `Standard_D2ds_v4` / 64GB / HA | `modules/postgresql.bicep` |
+| **PostgreSQL Flexible Server** | アプリのメインデータベース（初期 DB `appdb`・内部は Private Endpoint・外部は固定 IP 許可） | v16 / `Standard_D2ds_v4` / 64GB / HA | `modules/postgresql.bicep` |
 | **Azure Cache for Redis** | キャッシュ・セッション・キュー用の高速メモリ DB（TLS 暗号化・完全閉域） | `Standard C1` (1GB) | `modules/redis.bicep` |
 | **Blob Storage** | ユーザーがアップロードした画像やファイルを保存（`uploads` コンテナ作成） | `Standard_ZRS` / 完全閉域 | `modules/storage.bicep` |
 

@@ -2,16 +2,18 @@
 // postgresql.bicep — データベース（PostgreSQL Flexible Server）
 // =============================================================================
 // 【このファイルで作るもの】
-//   Laravel アプリ用の PostgreSQL 16 サーバーと、初期データベース（appdb）を作成します。
+//   Laravel アプリ用の PostgreSQL 16 サーバーと、初期データベース（appdb）、
+//   外部からの接続を許可する固定 IP ファイアウォール規則を作成します。
 //
 // 【ポイント】
-//   ・専用サブネット（snet-db）の内側に直接配置するため、外部からは一切アクセスできません
-//   ・同じ VNet 内（Container Apps）からホスト名で接続できるよう、専用の Private DNS も同時作成します
+//   ・Azure 内部（Container Apps）からは Private Endpoint（snet-pe）経由で閉域接続します
+//   ・外部（開発 PC・社内固定 IP 等）からは allowedIps に登録した IPv4 アドレスだけ接続できます
+//   ・allowedIps が空（[]）の場合、外部からの接続はすべてブロックされます
 //   ・ストレージ自動拡張と自動バックアップを有効にし、容量不足や障害に備えています
 //
 // 【参考リンク（Microsoft 公式ドキュメント）】
-//   @see https://learn.microsoft.com/ja-jp/azure/postgresql/network/concepts-networking-private
-//   @see https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
+//   @see https://learn.microsoft.com/ja-jp/azure/postgresql/network/concepts-networking-private-link
+//   @see https://learn.microsoft.com/ja-jp/azure/postgresql/security/security-firewall-rules
 // =============================================================================
 
 @description('PostgreSQL フレキシブルサーバーの配置先リージョン。')
@@ -27,12 +29,6 @@ param environmentName string
 
 @description('PostgreSQL 関連リソースに付与するタグ。')
 param tags object
-
-@description('Private DNS ゾーンとリンクする仮想ネットワークのリソース ID。')
-param vnetId string
-
-@description('PostgreSQL フレキシブルサーバーへ委任するサブネット ID。')
-param postgresSubnetId string
 
 @description('PostgreSQL 管理者ログイン名。')
 param administratorLogin string = 'pgadmin'
@@ -72,47 +68,21 @@ param backupRetentionDays int = 14
 ])
 param highAvailabilityMode string = 'ZoneRedundant'
 
+@description('外部から PostgreSQL への接続を許可する固定 IPv4 リスト（空配列なら外部アクセス不可）。')
+// 例: [ { name: 'office', startIp: '203.0.113.10', endIp: '203.0.113.10' } ]
+param allowedIps array = []
+
 // サーバー名は Azure 全体でグローバル一意（3〜63 文字・英小文字/数字/ハイフン）
 var serverName = take('psql-${namePrefix}-${environmentName}-${uniqueString(resourceGroup().id)}', 63)
 
 // -----------------------------------------------------------------------------
-// 1. PostgreSQL 専用の Private DNS ゾーン
-//    ※ Flexible Server の VNet 統合では、必ず '.postgres.database.azure.com' で終わる
-//      ゾーン名を指定することが Azure の仕様上必須となっている
-// -----------------------------------------------------------------------------
-resource privateDnsZone 'Microsoft.Network/privateDnsZones@2024-06-01' = {
-  name: 'privatelink.postgres.database.azure.com'
-  location: 'global'
-  tags: tags
-}
-
-// -----------------------------------------------------------------------------
-// 2. Private DNS ゾーンと VNet のリンク
-//    これにより Container Apps から psql-xxx.postgres.database.azure.com を引くと
-//    snet-db 内のプライベート IP（10.0.4.x）が返るようになる
-// -----------------------------------------------------------------------------
-resource privateDnsZoneLink 'Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01' = {
-  parent: privateDnsZone
-  name: 'link-${namePrefix}-${environmentName}'
-  location: 'global'
-  tags: tags
-  properties: {
-    virtualNetwork: {
-      id: vnetId
-    }
-    registrationEnabled: false
-  }
-}
-
-// -----------------------------------------------------------------------------
-// 3. PostgreSQL Flexible Server 本体
+// 1. PostgreSQL Flexible Server 本体
 // -----------------------------------------------------------------------------
 resource postgresServer 'Microsoft.DBforPostgreSQL/flexibleServers@2025-08-01' = {
   name: serverName
   location: location
   tags: tags
   sku: {
-    // コンピュート SKU（デフォルト: Standard_D2ds_v4 / GeneralPurpose）
     name: skuName
     tier: skuTier
   }
@@ -135,19 +105,29 @@ resource postgresServer 'Microsoft.DBforPostgreSQL/flexibleServers@2025-08-01' =
       mode: highAvailabilityMode
     }
     network: {
-      // snet-db へ直接配置（パブリックアクセスは自動的に無効化される）
-      delegatedSubnetResourceId: postgresSubnetId
-      privateDnsZoneArmResourceId: privateDnsZone.id
+      // パブリックアクセスを有効化（既定では全 IP ブロック、下の firewallRules で登録した IP のみ許可）
+      // ※ VNet 内からは main.bicep で作成する Private Endpoint 経由で閉域接続する
+      publicNetworkAccess: 'Enabled'
     }
   }
-  // VNet Link が完了していないとサーバー作成時に DNS 検証で失敗するため明示的に依存指定
-  dependsOn: [
-    privateDnsZoneLink
-  ]
 }
 
 // -----------------------------------------------------------------------------
-// 4. 初期アプリケーション用データベース（Laravel の DB_DATABASE に一致）
+// 2. 外部接続用の固定 IP ファイアウォール規則（allowedIps で指定した IPv4 のみ許可）
+// -----------------------------------------------------------------------------
+resource firewallRules 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2025-08-01' = [
+  for rule in allowedIps: {
+    parent: postgresServer
+    name: rule.name
+    properties: {
+      startIpAddress: rule.startIp
+      endIpAddress: rule.endIp
+    }
+  }
+]
+
+// -----------------------------------------------------------------------------
+// 3. 初期アプリケーション用データベース（Laravel の DB_DATABASE に一致）
 // -----------------------------------------------------------------------------
 resource database 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2025-08-01' = {
   parent: postgresServer

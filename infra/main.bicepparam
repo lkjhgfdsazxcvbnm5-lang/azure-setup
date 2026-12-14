@@ -75,8 +75,16 @@ param appGatewayMinCapacity = 1                     // 最小キャパシティ�
 param appGatewayMaxCapacity = 5                     // 最大キャパシティ（2〜125）
 
 // -----------------------------------------------------------------------------
-// 4. データベースのログイン情報
+// 4. データベースのログイン情報・外部アクセス許可 IP
 // -----------------------------------------------------------------------------
 param postgresAdminLogin = 'pgadmin'
 // パスワードは Git に直接書かず、実行時の環境変数から読み込みます
 param postgresAdminPassword = readEnvironmentVariable('POSTGRES_ADMIN_PASSWORD')
+
+// 外部（自宅・オフィス等）から PostgreSQL へ接続を許可する固定 IPv4 一覧
+// ※ 空のまま（[]）にすると外部からは接続不可になり、VNet 内の Private Endpoint のみ許可されます
+// 例:
+// param postgresAllowedIps = [
+//   { name: 'office', startIp: '203.0.113.10', endIp: '203.0.113.10' }
+// ]
+param postgresAllowedIps = []

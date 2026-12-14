@@ -2,18 +2,16 @@
 // network.bicep — 仮想ネットワーク（VNet）と通信ルール（NSG）
 // =============================================================================
 // 【このファイルで作るもの】
-//   全リソースを収容する専用ネットワーク（10.0.0.0/16）を 4 つの部屋（サブネット）に分け、
+//   全リソースを収容する専用ネットワーク（10.0.0.0/16）を 3 つの部屋（サブネット）に分け、
 //   不要な通信を遮断するファイアウォール（NSG）を設定します。
 //
 // 【サブネットの役割】
 //   ・snet-appgw (10.0.0.0/24) : 入口の Application Gateway 専用
 //   ・snet-aca   (10.0.2.0/23) : Laravel コンテナ（Container Apps）専用
-//   ・snet-db    (10.0.4.0/24) : PostgreSQL データベース専用
-//   ・snet-pe    (10.0.5.0/24) : Private Endpoint（Redis / Blob / Key Vault / SWA）専用
+//   ・snet-pe    (10.0.5.0/24) : Private Endpoint（PostgreSQL / Redis / Blob / Key Vault / SWA）専用
 //
 // 【参考リンク（Microsoft 公式ドキュメント）】
 //   @see https://learn.microsoft.com/ja-jp/azure/application-gateway/overview
-//   @see https://learn.microsoft.com/ja-jp/azure/postgresql/network/concepts-networking-private
 //   @see https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-overview
 // =============================================================================
 
@@ -133,34 +131,7 @@ resource nsgAca 'Microsoft.Network/networkSecurityGroups@2026-03-01' = {
 }
 
 // -----------------------------------------------------------------------------
-// 3. PostgreSQL サブネット用 NSG
-//    Container Apps サブネット（10.0.2.0/23）からの PostgreSQL（5432）通信のみ許可
-// -----------------------------------------------------------------------------
-resource nsgDb 'Microsoft.Network/networkSecurityGroups@2026-03-01' = {
-  name: 'nsg-db-${namePrefix}-${environmentName}'
-  location: location
-  tags: tags
-  properties: {
-    securityRules: [
-      {
-        name: 'AllowAcaToPostgres'
-        properties: {
-          priority: 100
-          direction: 'Inbound'
-          access: 'Allow'
-          protocol: 'Tcp'
-          sourceAddressPrefix: '10.0.2.0/23'
-          sourcePortRange: '*'
-          destinationAddressPrefix: '10.0.4.0/24'
-          destinationPortRange: '5432'
-        }
-      }
-    ]
-  }
-}
-
-// -----------------------------------------------------------------------------
-// 4. Virtual Network 本体と 4 サブネット定義
+// 3. Virtual Network 本体と 3 サブネット定義
 // -----------------------------------------------------------------------------
 resource vnet 'Microsoft.Network/virtualNetworks@2026-03-01' = {
   name: 'vnet-${namePrefix}-${environmentName}'
@@ -203,25 +174,7 @@ resource vnet 'Microsoft.Network/virtualNetworks@2026-03-01' = {
         }
       }
       {
-        // PostgreSQL Flexible Server 専用サブネット（VNet 統合用の委任設定）
-        name: 'snet-db'
-        properties: {
-          addressPrefix: '10.0.4.0/24'
-          networkSecurityGroup: {
-            id: nsgDb.id
-          }
-          delegations: [
-            {
-              name: 'Microsoft.DBforPostgreSQL.flexibleServers'
-              properties: {
-                serviceName: 'Microsoft.DBforPostgreSQL/flexibleServers'
-              }
-            }
-          ]
-        }
-      }
-      {
-        // Private Endpoint 専用サブネット（Blob / Redis / Key Vault / Static Web Apps の NIC を配置）
+        // Private Endpoint 専用サブネット（PostgreSQL / Redis / Blob / Key Vault / SWA）
         name: 'snet-pe'
         properties: {
           addressPrefix: '10.0.5.0/24'
@@ -237,5 +190,4 @@ output vnetId string = vnet.id
 output vnetName string = vnet.name
 output appGatewaySubnetId string = vnet.properties.subnets[0].id
 output containerAppsSubnetId string = vnet.properties.subnets[1].id
-output postgresSubnetId string = vnet.properties.subnets[2].id
-output privateEndpointSubnetId string = vnet.properties.subnets[3].id
+output privateEndpointSubnetId string = vnet.properties.subnets[2].id

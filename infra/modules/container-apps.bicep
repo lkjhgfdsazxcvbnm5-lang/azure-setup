@@ -213,7 +213,7 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
               name: 'AZURE_CLIENT_ID'
               value: managedIdentityClientId
             }
-            // --- PostgreSQL 接続設定（Private DNS 経由で snet-db へ閉域接続） ---
+            // --- PostgreSQL 接続設定（Private Endpoint 経由で閉域接続） ---
             {
               name: 'DB_CONNECTION'
               value: 'pgsql'
