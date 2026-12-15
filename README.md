@@ -21,7 +21,8 @@ Azure Portal で画面をポチポチ操作しなくても、設定ファイル�
    └── /api/*, /app/* など    ──► Container Apps（Apache + PHP + Laravel）
                                       ├── PostgreSQL（データベース）
                                       ├── Redis（キャッシュ・セッション）
-                                      ├── Blob Storage（画像・ファイル保存）
+                                      ├── Blob Storage（画像・ファイル／DB バックアップ保存）
+                                      ├── Container Apps Job（毎日の DB 定期ダンプ → Blob）
                                       ├── Key Vault（パスワードの金庫）
                                       ├── ACR（Docker イメージ置き場）
                                       └── Log Analytics（ログの集約・確認）
@@ -59,6 +60,9 @@ az account set --subscription "<使用するサブスクリプションIDまた�
 | `enableStaticWebApp` | `true` | `true` で Static Web Apps を作成、`false` で Container Apps のみ構成 |
 | `containerAppPaths` | `['/api/*', '/app/*']` | Laravel（Container Apps）へ振り分ける URL パス一覧 |
 | `postgresAllowedIps` | `[]`（空） | 外部から PostgreSQL へ接続を許可する固定 IPv4 一覧（空なら VNet 内のみ） |
+| `enableDbBackupJob` | `true` | 毎日の DB バックアップ用 Container Apps Job を作成するかどうか |
+| `dbBackupCronExpression` | `'0 18 * * *'` | DB バックアップの実行スケジュール（UTC。`0 18 * * *` = 日本時間 03:00） |
+| `dbBackupBlobRetentionDays` | `30` | `db-backups` コンテナ内のダンプを自動削除するまでの保持日数 |
 | 各 `...SkuName` など | 本番向け設定 | PostgreSQL・Redis・App Gateway・Container Apps 等のプラン・スペック |
 
 ### ステップ 4：設計図にエラーがないかチェックする（Azure ログイン不要）
@@ -120,6 +124,7 @@ bash scripts/destroy.sh <prefix> <env>
 | リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
 | :--- | :--- | :--- | :--- |
 | **Container Apps** | Apache + PHP + Laravel のコンテナを動かす実行基盤（自動スケール対応） | `2.0 vCPU / 4Gi` / 1〜5 台 | `modules/container-apps.bicep` |
+| **Container Apps Job (DB Backup)** | 毎日 `pg_dump` して圧縮し、Managed Identity で Blob へ保存する定期ジョブ | Cron `0 18 * * *` (JST 03:00) | `modules/db-backup-job.bicep` |
 | **Azure Container Registry (ACR)** | Docker イメージを保存する専用レジストリ（Push はキー、Pull は自動認証） | `Basic` | `modules/acr.bicep` |
 | **Static Web Apps** | Svelte などの静的サイトを配信（`enableStaticWebApp = false` で作成スキップ） | `Standard` / `eastasia` | `modules/static-web-app.bicep` |
 
@@ -128,7 +133,7 @@ bash scripts/destroy.sh <prefix> <env>
 | :--- | :--- | :--- | :--- |
 | **PostgreSQL Flexible Server** | アプリのメインデータベース（初期 DB `appdb`・内部は Private Endpoint・外部は固定 IP 許可） | v16 / `Standard_B2s` / 32GB / バックアップ 7 日 / HA オフ | `modules/postgresql.bicep` |
 | **Azure Cache for Redis** | キャッシュ・セッション・キュー用の高速メモリ DB（TLS 暗号化・完全閉域） | `Basic C0` (250MB) | `modules/redis.bicep` |
-| **Blob Storage** | ユーザーがアップロードした画像やファイルを保存（`uploads` コンテナ作成） | `Standard_ZRS` / VNet 限定（Service Endpoint） | `modules/storage.bicep` |
+| **Blob Storage** | アップロード用 `uploads` と DB バックアップ用 `db-backups`（30 日で自動削除）を保存 | `Standard_ZRS` / VNet 限定（Service Endpoint） | `modules/storage.bicep` |
 
 ### セキュリティ・管理・監視
 | リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
@@ -147,10 +152,11 @@ bash scripts/destroy.sh <prefix> <env>
 ├── infra/                       # Azure インフラの設計図（Bicep）
 │   ├── main.bicep               # 全体をまとめるメイン設計図
 │   ├── main.bicepparam          # ★ 普段編集する設定ファイル（名前・プラン・パス等）
-│   └── modules/                 # リソースごとの部品ファイル（12 モジュール）
+│   └── modules/                 # リソースごとの部品ファイル（13 モジュール）
 │       ├── acr.bicep
 │       ├── app-gateway.bicep
 │       ├── container-apps.bicep
+│       ├── db-backup-job.bicep
 │       ├── identity.bicep
 │       ├── key-vault.bicep
 │       ├── log-analytics.bicep

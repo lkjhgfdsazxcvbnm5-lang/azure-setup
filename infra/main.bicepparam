@@ -88,3 +88,12 @@ param postgresAdminPassword = readEnvironmentVariable('POSTGRES_ADMIN_PASSWORD')
 //   { name: 'office', startIp: '203.0.113.10', endIp: '203.0.113.10' }
 // ]
 param postgresAllowedIps = []
+
+// -----------------------------------------------------------------------------
+// 5. DB 定期バックアップジョブ（Container Apps Job → Blob db-backups）
+// -----------------------------------------------------------------------------
+param enableDbBackupJob = true
+// Cron スケジュールは UTC 指定（'0 18 * * *' = 毎日 日本時間 03:00）
+param dbBackupCronExpression = '0 18 * * *'
+// db-backups コンテナ内のバックアップ保持日数（ライフサイクルポリシーで自動削除）
+param dbBackupBlobRetentionDays = 30

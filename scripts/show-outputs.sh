@@ -26,6 +26,7 @@ ST_NAME="$(az storage account list -g "$RG_NAME" --query '[0].name' -o tsv 2>/de
 REDIS_NAME="$(az redis list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 PG_HOST="$(az postgres flexible-server list -g "$RG_NAME" --query '[0].fullyQualifiedDomainName' -o tsv 2>/dev/null || true)"
 ACA_NAME="$(az containerapp list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
+DB_BACKUP_JOB="$(az containerapp job list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 AGW_IP="$(az network public-ip list -g "$RG_NAME" --query '[0].ipAddress' -o tsv 2>/dev/null || true)"
 SWA_HOST="$(az staticwebapp list -g "$RG_NAME" --query '[0].defaultHostname' -o tsv 2>/dev/null || true)"
 
@@ -38,6 +39,10 @@ else
   echo "Static Web App  : <disabled or pending>"
 fi
 echo "Container App   : ${ACA_NAME:-<none>}"
+echo "DB Backup Job   : ${DB_BACKUP_JOB:-<disabled or none>}"
+if [[ -n "$DB_BACKUP_JOB" ]]; then
+  echo "  -> Manual run : az containerapp job start -n ${DB_BACKUP_JOB} -g ${RG_NAME}"
+fi
 
 if [[ -n "$ACR_NAME" ]]; then
   ACR_SERVER="$(az acr show -n "$ACR_NAME" -g "$RG_NAME" --query 'loginServer' -o tsv)"

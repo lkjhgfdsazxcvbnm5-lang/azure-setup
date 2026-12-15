@@ -108,6 +108,8 @@ ACA_CPU="$(az containerapp list -g "$RG_NAME" --query '[0].properties.template.c
 ACA_MEM="$(az containerapp list -g "$RG_NAME" --query '[0].properties.template.containers[0].resources.memory' -o tsv 2>/dev/null || true)"
 ACA_MIN="$(az containerapp list -g "$RG_NAME" --query '[0].properties.template.scale.minReplicas' -o tsv 2>/dev/null || true)"
 ACA_MAX="$(az containerapp list -g "$RG_NAME" --query '[0].properties.template.scale.maxReplicas' -o tsv 2>/dev/null || true)"
+DB_BACKUP_JOB="$(az containerapp job list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
+DB_BACKUP_CRON="$(az containerapp job list -g "$RG_NAME" --query '[0].properties.configuration.scheduleTriggerConfig.cronExpression' -o tsv 2>/dev/null || true)"
 
 SWA_NAME="$(az staticwebapp list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 SWA_HOST="$(az staticwebapp list -g "$RG_NAME" --query '[0].defaultHostname' -o tsv 2>/dev/null || true)"
@@ -215,6 +217,7 @@ EOF
                       ├─► PostgreSQL (${PG_NAME:-<none>} / ${PG_SKU:-<none>} / Private Endpoint + 固定IP制限)
                       ├─► Redis (${REDIS_NAME:-<none>} / ${REDIS_SKU:-<none>} / Private Endpoint)
                       ├─► Blob Storage (${ST_NAME:-<none>} / ${ST_SKU:-<none>} / VNet Service Endpoint)
+                      ├─► DB Backup Job (${DB_BACKUP_JOB:-<disabled>} / Cron: ${DB_BACKUP_CRON:-none} → db-backups)
                       └─► Log Analytics (${LOG_NAME:-<none>} / ${LOG_RETENTION:-<none>}日保持)
 \`\`\`
 
@@ -252,7 +255,8 @@ EOF
 | Container Registry | \`${ACR_NAME:-<none>}\` | \`${ACR_SKU:-<none>}\` | \`${ACR_SERVER:-<pending>}\` |
 | PostgreSQL | \`${PG_NAME:-<none>}\` | \`${PG_SKU:-<none>} (${PG_TIER:-<none>}) / ${PG_STORAGE:-?}GB / HA: ${PG_HA:-<none>}\` | \`${PG_HOST:-<pending>}\`（DB: \`appdb\`） |
 | Redis | \`${REDIS_NAME:-<none>}\` | \`${REDIS_SKU:-<none>}\` | \`${REDIS_HOST:-<pending>}:${REDIS_PORT}\`（TLS） |
-| Blob Storage | \`${ST_NAME:-<none>}\` | \`${ST_SKU:-<none>}\` | \`${ST_BLOB_URL:-<pending>}\`（コンテナ: \`uploads\`） |
+| Blob Storage | \`${ST_NAME:-<none>}\` | \`${ST_SKU:-<none>}\` | \`${ST_BLOB_URL:-<pending>}\`（コンテナ: \`uploads\`, \`db-backups\`） |
+| DB Backup Job | \`${DB_BACKUP_JOB:-<disabled>}\` | Cron \`${DB_BACKUP_CRON:-none}\` | \`az containerapp job start -n ${DB_BACKUP_JOB:-<job>} -g ${RG_NAME}\` |
 | Key Vault | \`${KV_NAME:-<none>}\` | \`Standard (RBAC)\` | \`${KV_URI:-<pending>}\` |
 | Managed Identity | \`${ID_NAME:-<none>}\` | User-Assigned | Client ID: \`${ID_CLIENT_ID:-<none>}\` |
 | Log Analytics | \`${LOG_NAME:-<none>}\` | \`PerGB2018 / ${LOG_RETENTION:-?}日\` | アプリ＆AppGW ログ集約 |

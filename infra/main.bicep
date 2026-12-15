@@ -7,7 +7,7 @@
 //
 // 【ポイント】
 //   ・普段の設定変更（名前・プラン・SWA のオン／オフ等）は infra/main.bicepparam で行います
-//   ・このファイルが infra/modules/ 配下の 12 個の部品ファイルを順番に呼び出します
+//   ・このファイルが infra/modules/ 配下の 13 個の部品ファイルを順番に呼び出します
 //   ・全リソースを 1 つの Resource Group にまとめるため、削除も一括で行えます
 //
 // 【参考リンク（Microsoft 公式ドキュメント）】
@@ -178,6 +178,19 @@ param postgresAdminPassword string
 @description('外部から PostgreSQL への接続を許可する固定 IPv4 リスト（空配列なら外部アクセス不可）。')
 param postgresAllowedIps array = []
 
+// -----------------------------------------------------------------------------
+// DB 定期バックアップジョブ（Container Apps Job → Blob Storage）設定
+// -----------------------------------------------------------------------------
+@description('毎日の DB 定期バックアップ用 Container Apps Job を作成するかどうか。')
+param enableDbBackupJob bool = true
+
+@description('DB バックアップを実行する Cron スケジュール式（UTC。0 18 * * * = 日本時間 03:00）。')
+param dbBackupCronExpression string = '0 18 * * *'
+
+@description('db-backups コンテナー内のバックアップを自動削除するまでの保持日数（日）。')
+@minValue(1)
+param dbBackupBlobRetentionDays int = 30
+
 // 全リソースへ共通で付与する管理用タグ（コスト集計・IaC 管理対象の識別に利用）
 var tags = {
   project: 'azure-setup'
@@ -253,6 +266,7 @@ module storage 'modules/storage.bicep' = {
     location: location
     namePrefix: namePrefix
     skuName: storageSkuName
+    backupRetentionDays: dbBackupBlobRetentionDays
     tags: tags
     managedIdentityPrincipalId: identity.outputs.principalId
     allowedSubnetId: network.outputs.containerAppsSubnetId
@@ -466,7 +480,37 @@ module containerApps 'modules/container-apps.bicep' = {
   }
   // すべての Private Endpoint（名前解決含む）の準備が終わってから Container Apps を起動する
   dependsOn: [
+    postgresqlPrivateEndpoint
     redisPrivateEndpoint
+    keyVaultPrivateEndpoint
+  ]
+}
+
+// 6-2. DB 定期バックアップジョブ（Container Apps Job: pg_dump | gzip → Blob db-backups）
+//      ※ enableDbBackupJob = false の場合は作成をスキップ
+//      @see infra/modules/db-backup-job.bicep
+module dbBackupJob 'modules/db-backup-job.bicep' = if (enableDbBackupJob) {
+  name: 'caj-dbbackup-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    namePrefix: namePrefix
+    environmentName: environmentName
+    tags: tags
+    managedEnvironmentId: containerApps.outputs.environmentId
+    managedIdentityId: identity.outputs.id
+    managedIdentityClientId: identity.outputs.clientId
+    acrLoginServer: acr.outputs.loginServer
+    cronExpression: dbBackupCronExpression
+    postgresHost: postgresql.outputs.fqdn
+    postgresDatabase: postgresql.outputs.databaseName
+    postgresAdminLogin: postgresAdminLogin
+    dbPasswordSecretUri: keyVault.outputs.dbCredSecretUri
+    blobEndpoint: storage.outputs.blobEndpoint
+    backupContainerName: storage.outputs.backupContainerName
+  }
+  dependsOn: [
+    postgresqlPrivateEndpoint
     keyVaultPrivateEndpoint
   ]
 }
@@ -511,6 +555,7 @@ output acrLoginServer string = acr.outputs.loginServer
 output storageAccountName string = storage.outputs.name
 output storageBlobEndpoint string = storage.outputs.blobEndpoint
 output storageContainerName string = storage.outputs.containerName
+output storageBackupContainerName string = storage.outputs.backupContainerName
 output staticWebAppName string = enableStaticWebApp ? staticWebApp!.outputs.name : ''
 output staticWebAppHostname string = enableStaticWebApp ? staticWebApp!.outputs.defaultHostname : ''
 output postgresServerName string = postgresql.outputs.name
@@ -521,4 +566,5 @@ output redisHostName string = redis.outputs.hostName
 output redisSslPort int = redis.outputs.sslPort
 output containerAppName string = containerApps.outputs.appName
 output containerAppFqdn string = containerApps.outputs.fqdn
+output dbBackupJobName string = enableDbBackupJob ? dbBackupJob!.outputs.name : ''
 output appGatewayPublicIp string = appGateway.outputs.publicIpAddress

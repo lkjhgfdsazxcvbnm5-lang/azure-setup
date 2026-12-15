@@ -3,7 +3,8 @@
 // =============================================================================
 // 【このファイルで作るもの】
 //   Laravel アプリからアップロードされる画像・PDF・添付ファイルを保存する
-//   Storage Account と、初期フォルダ（uploads コンテナ）を作成します。
+//   Storage Account と、初期コンテナ（uploads / db-backups）および
+//   DB バックアップ用ライフサイクル管理（自動削除）ポリシーを作成します。
 //
 // 【ポイント】
 //   ・インターネットからの直接アクセスを遮断し、VNet Service Endpoint（snet-aca）からのみ接続できます
@@ -29,6 +30,13 @@ param tags object
 @description('初期作成する Blob コンテナー名。')
 // Laravel 側の AZURE_STORAGE_CONTAINER 環境変数と自動で一致させる
 param containerName string = 'uploads'
+
+@description('DB バックアップを保存する Blob コンテナー名。')
+param backupContainerName string = 'db-backups'
+
+@description('db-backups コンテナー内のバックアップを自動削除するまでの保持日数（日）。')
+@minValue(1)
+param backupRetentionDays int = 30
 
 @description('ストレージアカウントの SKU 名（Standard_LRS / Standard_ZRS / Standard_GRS）。')
 @allowed([
@@ -101,7 +109,54 @@ resource blobContainer 'Microsoft.Storage/storageAccounts/blobServices/container
 }
 
 // -----------------------------------------------------------------------------
-// 4. Managed Identity へのアクセス権限付与
+// 4. DB バックアップ保存用 Blob コンテナ
+// -----------------------------------------------------------------------------
+resource backupContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2025-01-01' = {
+  parent: blobService
+  name: backupContainerName
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 5. ライフサイクル管理ポリシー（db-backups の古いバックアップを自動削除）
+// -----------------------------------------------------------------------------
+resource managementPolicy 'Microsoft.Storage/storageAccounts/managementPolicies@2025-01-01' = {
+  parent: storageAccount
+  name: 'default'
+  properties: {
+    policy: {
+      rules: [
+        {
+          name: 'delete-expired-db-backups'
+          type: 'Lifecycle'
+          enabled: true
+          definition: {
+            filters: {
+              blobTypes: [
+                'blockBlob'
+              ]
+              prefixMatch: [
+                '${backupContainerName}/'
+              ]
+            }
+            actions: {
+              baseBlob: {
+                delete: {
+                  daysAfterModificationGreaterThan: backupRetentionDays
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 6. Managed Identity へのアクセス権限付与
 //    同じ組み合わせなら毎回同じ ID になるよう guid() を使い、再デプロイ時の重複エラーを防ぎます
 // -----------------------------------------------------------------------------
 resource blobRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
@@ -119,3 +174,4 @@ output id string = storageAccount.id
 // Laravel の AZURE_STORAGE_URL に渡すエンドポイント（例: https://stxxxx.blob.core.windows.net/）
 output blobEndpoint string = storageAccount.properties.primaryEndpoints.blob
 output containerName string = blobContainer.name
+output backupContainerName string = backupContainer.name
