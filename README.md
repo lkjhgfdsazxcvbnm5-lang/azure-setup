@@ -41,6 +41,10 @@ az account set --subscription "<使用するサブスクリプションIDまた�
 ### ステップ 3：設定ファイルを確認・編集する
 構築する環境の名前・リージョン・各サービスのプランなどは、すべて **`infra/main.bicepparam`** 1 ファイルにまとまっています。
 
+> **ローカル専用ファイル（`infra/main.local.bicepparam`）について（おすすめ）**  
+> パスワード・実メールアドレス・独自ドメインなど Git に載せたくない値は、`infra/main.bicepparam` をコピーして **`infra/main.local.bicepparam`**（`.gitignore` 済み）を作り、そこに直接記入して使えます。  
+> `infra/main.local.bicepparam` があると、VS Code の Bicep 拡張機能（`Show Deployment Pane`）からも環境変数なしでそのままデプロイでき、`scripts/whatif.sh`・`scripts/deploy.sh` 等も自動でそちらを優先使用します。
+
 よく変更する設定：
 
 | 設定名 | デフォルト値 | 意味 |

@@ -14,4 +14,10 @@ echo "[3/3] Building infra/main.bicepparam..."
 POSTGRES_ADMIN_PASSWORD="${POSTGRES_ADMIN_PASSWORD:-dummy-validate-password}" \
   bicep build-params infra/main.bicepparam --stdout > /dev/null
 
+if [[ -f "infra/main.local.bicepparam" ]]; then
+  echo "[extra] Building infra/main.local.bicepparam..."
+  POSTGRES_ADMIN_PASSWORD="${POSTGRES_ADMIN_PASSWORD:-dummy-validate-password}" \
+    bicep build-params infra/main.local.bicepparam --stdout > /dev/null
+fi
+
 echo "Validation succeeded."

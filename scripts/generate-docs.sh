@@ -14,7 +14,11 @@ set -euo pipefail
 # =============================================================================
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PARAM_FILE="${ROOT_DIR}/infra/main.bicepparam"
+if [[ -f "${ROOT_DIR}/infra/main.local.bicepparam" ]]; then
+  PARAM_FILE="${ROOT_DIR}/infra/main.local.bicepparam"
+else
+  PARAM_FILE="${ROOT_DIR}/infra/main.bicepparam"
+fi
 OUT_DIR="${ROOT_DIR}/generated"
 
 parse_param_string() {
