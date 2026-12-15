@@ -45,6 +45,13 @@ param postgresServerId string
 @description('監視対象となる Azure Cache for Redis のリソース ID。')
 param redisId string
 
+@description('月額コスト予算アラートの上限金額（サブスクリプション請求通貨。0 以下なら予算アラートを作成しない）。')
+@minValue(0)
+param monthlyBudgetAmount int = 0
+
+@description('月額コスト予算の開始日（毎月 1 日形式 YYYY-MM-01。既定はデプロイ当月の 1 日）。')
+param budgetStartDate string = '${utcNow('yyyy-MM')}-01'
+
 // -----------------------------------------------------------------------------
 // 1. Action Group（メール通知先グループ）
 // -----------------------------------------------------------------------------
@@ -413,5 +420,45 @@ resource resourceHealthAlert 'Microsoft.Insights/activityLogAlerts@2020-10-01' =
   }
 }
 
+// -----------------------------------------------------------------------------
+// 4. 月額コスト予算アラート（Azure Budgets / Resource Group スコープ）
+//    monthlyBudgetAmount > 0 のときだけ作成し、実績 80% / 100%・予測 100% 到達時にメール通知する
+// -----------------------------------------------------------------------------
+resource monthlyBudget 'Microsoft.Consumption/budgets@2026-06-01' = if (monthlyBudgetAmount > 0) {
+  name: 'budget-${namePrefix}-${environmentName}'
+  properties: {
+    category: 'Cost'
+    amount: monthlyBudgetAmount
+    timeGrain: 'Monthly'
+    timePeriod: {
+      startDate: budgetStartDate
+    }
+    notifications: {
+      Actual_80_Percent: {
+        enabled: true
+        operator: 'GreaterThanOrEqualTo'
+        threshold: 80
+        thresholdType: 'Actual'
+        contactEmails: alertEmails
+      }
+      Actual_100_Percent: {
+        enabled: true
+        operator: 'GreaterThanOrEqualTo'
+        threshold: 100
+        thresholdType: 'Actual'
+        contactEmails: alertEmails
+      }
+      Forecasted_100_Percent: {
+        enabled: true
+        operator: 'GreaterThanOrEqualTo'
+        threshold: 100
+        thresholdType: 'Forecasted'
+        contactEmails: alertEmails
+      }
+    }
+  }
+}
+
 output actionGroupId string = actionGroup.id
 output actionGroupName string = actionGroup.name
+output budgetName string = monthlyBudgetAmount > 0 ? monthlyBudget.name : ''

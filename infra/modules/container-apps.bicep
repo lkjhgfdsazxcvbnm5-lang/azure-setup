@@ -103,6 +103,27 @@ param storageKeySecretUri string
 @description('Laravel の APP_URL に注入する公開ベース URL（例: https://app.example.com。空文字なら未注入）。')
 param appUrl string = ''
 
+@description('Laravel APP_KEY を参照する Key Vault シークレット URI（空文字なら未注入）。')
+param laravelAppKeyVaultUri string = ''
+
+@description('Startup / Readiness / Liveness プローブに使用するヘルスチェックパス（例: /up。空文字なら未設定）。')
+param healthCheckPath string = ''
+
+@description('Microsoft Graph API メール送信用の Entra ID テナント ID（空文字なら現在のサブスクリプションテナントを使用）。')
+param msGraphTenantId string = ''
+
+@description('Microsoft Graph API メール送信用の Entra ID アプリクライアント ID（空文字なら未注入）。')
+param msGraphClientId string = ''
+
+@description('Microsoft Graph API クライアントシークレットを参照する Key Vault URI（空文字なら未注入）。')
+param msGraphCredVaultUri string = ''
+
+@description('Microsoft Graph API メール送信元アドレス（例: noreply@example.com。空文字なら未注入）。')
+param msGraphSenderAddress string = ''
+
+@description('メール送信者表示名（例: My App。空文字なら未注入）。')
+param mailFromName string = ''
+
 // ログ送信先の Log Analytics ワークスペースを参照
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2025-02-01' existing = {
   name: logAnalyticsWorkspaceName
@@ -172,23 +193,43 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
       ]
       // Key Vault シークレット参照（@see https://learn.microsoft.com/ja-jp/azure/container-apps/manage-secrets）
       // Container Apps 側に平文パスワードを持たず、起動時に Key Vault から安全に解決する
-      secrets: [
-        {
-          name: 'db-password'
-          keyVaultUrl: dbPasswordSecretUri
-          identity: managedIdentityId
-        }
-        {
-          name: 'redis-password'
-          keyVaultUrl: redisPasswordSecretUri
-          identity: managedIdentityId
-        }
-        {
-          name: 'storage-key'
-          keyVaultUrl: storageKeySecretUri
-          identity: managedIdentityId
-        }
-      ]
+      secrets: concat(
+        [
+          {
+            name: 'db-password'
+            keyVaultUrl: dbPasswordSecretUri
+            identity: managedIdentityId
+          }
+          {
+            name: 'redis-password'
+            keyVaultUrl: redisPasswordSecretUri
+            identity: managedIdentityId
+          }
+          {
+            name: 'storage-key'
+            keyVaultUrl: storageKeySecretUri
+            identity: managedIdentityId
+          }
+        ],
+        !empty(laravelAppKeyVaultUri)
+          ? [
+              {
+                name: 'laravel-app-key'
+                keyVaultUrl: laravelAppKeyVaultUri
+                identity: managedIdentityId
+              }
+            ]
+          : [],
+        !empty(msGraphCredVaultUri)
+          ? [
+              {
+                name: 'ms-graph-client-secret'
+                keyVaultUrl: msGraphCredVaultUri
+                identity: managedIdentityId
+              }
+            ]
+          : []
+      )
     }
     template: {
       containers: [
@@ -200,9 +241,58 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
             cpu: json(cpu)
             memory: memory
           }
+          // カスタムヘルスプローブ（healthCheckPath 指定時のみ有効化）
+          ...(!empty(healthCheckPath)
+            ? {
+                probes: [
+                  {
+                    type: 'Startup'
+                    httpGet: {
+                      path: healthCheckPath
+                      port: 80
+                      scheme: 'HTTP'
+                    }
+                    initialDelaySeconds: 5
+                    periodSeconds: 5
+                    failureThreshold: 12
+                  }
+                  {
+                    type: 'Readiness'
+                    httpGet: {
+                      path: healthCheckPath
+                      port: 80
+                      scheme: 'HTTP'
+                    }
+                    periodSeconds: 10
+                    timeoutSeconds: 5
+                    failureThreshold: 3
+                  }
+                  {
+                    type: 'Liveness'
+                    httpGet: {
+                      path: healthCheckPath
+                      port: 80
+                      scheme: 'HTTP'
+                    }
+                    initialDelaySeconds: 15
+                    periodSeconds: 30
+                    timeoutSeconds: 5
+                    failureThreshold: 3
+                  }
+                ]
+              }
+            : {})
           // Laravel の .env と同じ変数名で自動注入
           // 秘密値は value ではなく secretRef で上記 secrets を参照する
           env: concat(
+            !empty(laravelAppKeyVaultUri)
+              ? [
+                  {
+                    name: 'APP_KEY'
+                    secretRef: 'laravel-app-key'
+                  }
+                ]
+              : [],
             !empty(appUrl)
               ? [
                   {
@@ -289,7 +379,54 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
                 name: 'AZURE_STORAGE_CONTAINER'
                 value: blobContainerName
               }
-            ]
+            ],
+            // --- Microsoft Graph API メール送信設定（Entra ID Client Credentials） ---
+            !empty(msGraphClientId) || !empty(msGraphSenderAddress) || !empty(msGraphCredVaultUri)
+              ? concat(
+                  [
+                    {
+                      name: 'MAIL_MAILER'
+                      value: 'microsoft-graph'
+                    }
+                    {
+                      name: 'MS_GRAPH_TENANT_ID'
+                      value: !empty(msGraphTenantId) ? msGraphTenantId : subscription().tenantId
+                    }
+                  ],
+                  !empty(msGraphClientId)
+                    ? [
+                        {
+                          name: 'MS_GRAPH_CLIENT_ID'
+                          value: msGraphClientId
+                        }
+                      ]
+                    : [],
+                  !empty(msGraphCredVaultUri)
+                    ? [
+                        {
+                          name: 'MS_GRAPH_CLIENT_SECRET'
+                          secretRef: 'ms-graph-client-secret'
+                        }
+                      ]
+                    : [],
+                  !empty(msGraphSenderAddress)
+                    ? [
+                        {
+                          name: 'MAIL_FROM_ADDRESS'
+                          value: msGraphSenderAddress
+                        }
+                      ]
+                    : [],
+                  !empty(mailFromName)
+                    ? [
+                        {
+                          name: 'MAIL_FROM_NAME'
+                          value: mailFromName
+                        }
+                      ]
+                    : []
+                )
+              : []
           )
         }
       ]

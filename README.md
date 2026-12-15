@@ -56,7 +56,11 @@ az account set --subscription "<使用するサブスクリプションIDまた�
 | `dbBackupBlobTierToCoolDays` | `0` | `db-backups` コンテナ内のダンプを Cool 層へ自動移動する日数（`0` で無効） |
 | `dbBackupBlobTierToColdDays` | `0` | `db-backups` コンテナ内のダンプを Cold 層へ自動移動する日数（`0` で無効） |
 | `dbBackupBlobRetentionDays` | `0` | `db-backups` コンテナ内のダンプを自動削除するまでの保持日数（`0` で自動削除なし） |
-| `alertEmails` | `[]`（空） | 異常検知メールを送信する宛先一覧（空ならアラートを作成しない） |
+| `alertEmails` | `[]`（空） | 異常検知・予算アラートの通知先メールアドレス一覧（空なら作成しない） |
+| `monthlyBudgetAmount` | `0` | 月額コスト予算アラート上限（請求通貨。`0` で無効。実績 80/100%・予測 100% で通知） |
+| `wafMode` | `'Prevention'` | WAF モード（`'Detection'` = ログのみ / `'Prevention'` = 遮断） |
+| `healthCheckPath` | `''`（空） | AppGW・Container Apps 共通のヘルスチェック URL（例: `'/up'`） |
+| `msGraphClientId` 等 | `''`（空） | Microsoft Graph API メール送信設定（シークレットは環境変数 `MS_GRAPH_CLIENT_SECRET` 経由） |
 | `tlsMode` | `'none'` | HTTPS / TLS モード（`'none'` / `'manual'` / `'auto'`） |
 | `customDomain` | `''`（空） | 独自ドメイン名（例: `'app.example.com'`。相手先 DNS の A レコード向け） |
 | `tlsCertificateName` | `'appgw-tls-cert'` | Key Vault 上の証明書名（`'manual'` / `'auto'` 共通） |
@@ -77,6 +81,9 @@ bash scripts/validate.sh
 PostgreSQL の管理者パスワードは Git に書かず、実行前に環境変数で渡します。
 ```bash
 export POSTGRES_ADMIN_PASSWORD='<強固なパスワード>'
+# 任意（Laravel APP_KEY / Microsoft Graph API メール送信を使う場合）:
+# export LARAVEL_APP_KEY='base64:...'
+# export MS_GRAPH_CLIENT_SECRET='<クライアントシークレット>'
 bash scripts/whatif.sh
 ```
 
@@ -169,7 +176,7 @@ bash scripts/destroy.sh <prefix> <env>
 | **Key Vault** | DB・Redis・Storage のパスワードやキーを安全に保管する金庫 | `Standard` / RBAC / 90 日保護 | `modules/key-vault.bicep` |
 | **Managed Identity** | Container Apps がパスワードなしで ACR・Key Vault・Blob に接続するための ID | User-Assigned | `modules/identity.bicep` |
 | **Log Analytics** | アプリの標準出力ログや Application Gateway のアクセスログを集約 | `PerGB2018` / 31 日保持 | `modules/log-analytics.bicep` |
-| **Azure Monitor アラート** | 異常（停止・5xx・高負荷・DB バックアップ失敗・基盤障害）を検知してメール通知 | `alertEmails` 指定時のみ作成 | `modules/alerts.bicep` |
+| **Azure Monitor アラート & 予算** | 異常（停止・5xx・高負荷・ジョブ失敗・基盤障害）および月額予算超過（80/100%）をメール通知 | `alertEmails` 指定時のみ作成 | `modules/alerts.bicep` |
 
 ---
 

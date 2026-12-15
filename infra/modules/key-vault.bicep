@@ -49,6 +49,14 @@ param tlsCertificateName string = 'appgw-tls-cert'
 @secure()
 param postgresAdminPassword string
 
+@description('シークレットとして登録する Laravel APP_KEY（空文字なら未登録）。')
+@secure()
+param laravelAppKey string = ''
+
+@description('シークレットとして登録する Microsoft Graph API クライアントシークレット（空文字なら未登録）。')
+@secure()
+param msGraphClientSecret string = ''
+
 @description('プライマリキーを取得する既存の Redis リソース名。')
 param redisName string
 
@@ -164,6 +172,22 @@ resource storageKeySecret 'Microsoft.KeyVault/vaults/secrets@2026-05-15' = {
   }
 }
 
+resource laravelAppKeySecret 'Microsoft.KeyVault/vaults/secrets@2026-05-15' = if (!empty(laravelAppKey)) {
+  parent: keyVault
+  name: 'laravel-app-key'
+  properties: {
+    value: laravelAppKey
+  }
+}
+
+resource msGraphClientSecretItem 'Microsoft.KeyVault/vaults/secrets@2026-05-15' = if (!empty(msGraphClientSecret)) {
+  parent: keyVault
+  name: 'ms-graph-client-secret'
+  properties: {
+    value: msGraphClientSecret
+  }
+}
+
 // Container Apps へ渡すのは「パスワードの値」ではなく「Key Vault 上のシークレット URI」のみ
 // ※ Linter（outputs-should-not-contain-secrets）の誤検知を避けるため 'CredSecretUri' 命名を使用
 output id string = keyVault.id
@@ -172,5 +196,7 @@ output vaultUri string = keyVault.properties.vaultUri
 output dbCredSecretUri string = dbPasswordSecret.properties.secretUri
 output redisCredSecretUri string = redisPasswordSecret.properties.secretUri
 output storageCredSecretUri string = storageKeySecret.properties.secretUri
+output laravelAppKeyVaultUri string = laravelAppKeySecret.?properties.secretUri ?? ''
+output msGraphCredVaultUri string = msGraphClientSecretItem.?properties.secretUri ?? ''
 // AppGW の sslCertificates.keyVaultSecretId へ渡すバージョンレス URI（証明書更新時に自動追従）
 output tlsCertKeyVaultUri string = '${keyVault.properties.vaultUri}secrets/${tlsCertificateName}'

@@ -164,6 +164,39 @@ param appGatewayMinCapacity int = 1
 @maxValue(125)
 param appGatewayMaxCapacity int = 5
 
+@description('WAF ポリシーの動作モード（Prevention: 攻撃を遮断 / Detection: 遮断せずログ記録のみ）。')
+@allowed([
+  'Detection'
+  'Prevention'
+])
+param wafMode string = 'Prevention'
+
+@description('AppGW および Container Apps のカスタムヘルスチェックパス（例: /up や /api/health。空文字なら既定プローブを使用）。')
+param healthCheckPath string = ''
+
+// -----------------------------------------------------------------------------
+// Laravel アプリ鍵 & Microsoft Graph API メール送信設定
+// -----------------------------------------------------------------------------
+@description('Laravel の APP_KEY（Key Vault に登録して Container Apps へ安全に注入。空文字ならスキップ）。')
+@secure()
+param laravelAppKey string = ''
+
+@description('Microsoft Graph API メール送信用の Entra ID テナント ID（空文字なら現在のサブスクリプションテナントを使用）。')
+param msGraphTenantId string = ''
+
+@description('Microsoft Graph API メール送信用の Entra ID アプリクライアント ID（空文字ならメール環境変数を未注入）。')
+param msGraphClientId string = ''
+
+@description('Microsoft Graph API メール送信用の Entra ID クライアントシークレット（Key Vault へ登録。空文字ならスキップ）。')
+@secure()
+param msGraphClientSecret string = ''
+
+@description('Microsoft Graph API メール送信元アドレス（例: noreply@example.com）。')
+param msGraphSenderAddress string = ''
+
+@description('メール送信者表示名（例: My App）。')
+param mailFromName string = ''
+
 // -----------------------------------------------------------------------------
 // HTTPS / TLS 設定（手動証明書 / Let's Encrypt 自動更新をパラメータで切替）
 // -----------------------------------------------------------------------------
@@ -238,6 +271,10 @@ param dbBackupBlobRetentionDays int = 0
 // -----------------------------------------------------------------------------
 @description('リソース異常時にアラートメールを送信するメールアドレス一覧（空配列ならアラートを作成しない）。')
 param alertEmails array = []
+
+@description('月額コスト予算アラートの上限金額（サブスクリプション請求通貨。0 なら予算アラートを作成しない。alertEmails 指定時のみ有効）。')
+@minValue(0)
+param monthlyBudgetAmount int = 0
 
 // 全リソースへ共通で付与する管理用タグ（コスト集計・IaC 管理対象の識別に利用）
 var tags = {
@@ -478,6 +515,8 @@ module keyVault 'modules/key-vault.bicep' = {
     enableAutoCertRenewal: isAutoTls
     tlsCertificateName: tlsCertificateName
     postgresAdminPassword: postgresAdminPassword
+    laravelAppKey: laravelAppKey
+    msGraphClientSecret: msGraphClientSecret
     redisName: redis.outputs.name
     storageAccountName: storage.outputs.name
   }
@@ -537,6 +576,13 @@ module containerApps 'modules/container-apps.bicep' = {
     blobContainerName: storage.outputs.containerName
     storageKeySecretUri: keyVault.outputs.storageCredSecretUri
     appUrl: appUrl
+    laravelAppKeyVaultUri: keyVault.outputs.laravelAppKeyVaultUri
+    healthCheckPath: healthCheckPath
+    msGraphTenantId: msGraphTenantId
+    msGraphClientId: msGraphClientId
+    msGraphCredVaultUri: keyVault.outputs.msGraphCredVaultUri
+    msGraphSenderAddress: msGraphSenderAddress
+    mailFromName: mailFromName
   }
   // すべての Private Endpoint（名前解決含む）の準備が終わってから Container Apps を起動する
   dependsOn: [
@@ -622,6 +668,8 @@ module appGateway 'modules/app-gateway.bicep' = {
     tlsCertKeyVaultUri: isTlsEnabled ? keyVault.outputs.tlsCertKeyVaultUri : ''
     acmeStorageBlobHost: isAutoTls ? tlsCertJob!.outputs.acmeStorageBlobHost : ''
     skuName: appGatewaySkuName
+    wafMode: wafMode
+    healthCheckPath: healthCheckPath
     minCapacity: appGatewayMinCapacity
     maxCapacity: appGatewayMaxCapacity
     logAnalyticsWorkspaceId: logAnalytics.outputs.id
@@ -650,6 +698,7 @@ module alerts 'modules/alerts.bicep' = if (!empty(alertEmails)) {
     certRenewJobId: isAutoTls ? tlsCertJob!.outputs.jobId : ''
     postgresServerId: postgresql.outputs.id
     redisId: redis.outputs.id
+    monthlyBudgetAmount: monthlyBudgetAmount
   }
 }
 
@@ -683,4 +732,5 @@ output tlsMode string = tlsMode
 output customDomain string = customDomain
 output tlsCertJobName string = isAutoTls ? tlsCertJob!.outputs.jobName : ''
 output alertActionGroupName string = !empty(alertEmails) ? alerts!.outputs.actionGroupName : ''
+output monthlyBudgetName string = !empty(alertEmails) ? alerts!.outputs.budgetName : ''
 output appGatewayPublicIp string = appGateway.outputs.publicIpAddress

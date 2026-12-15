@@ -78,6 +78,16 @@ param acmeStorageBlobHost string = ''
 ])
 param skuName string = 'WAF_v2'
 
+@description('WAF ポリシーの動作モード（Prevention: 攻撃を遮断 / Detection: 遮断せずログ記録のみ）。')
+@allowed([
+  'Detection'
+  'Prevention'
+])
+param wafMode string = 'Prevention'
+
+@description('Container Apps バックエンド用のカスタムヘルスプローブパス（例: /up や /api/health。空文字なら既定プローブを使用）。')
+param healthCheckPath string = ''
+
 @description('最小オートスケールキャパシティ（0〜10。本番は 1 以上でコールドスタート回避）。')
 @minValue(0)
 @maxValue(10)
@@ -130,7 +140,7 @@ resource wafPolicy 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPo
     policySettings: {
       state: 'Enabled'
       // 'Prevention' = 攻撃を遮断（403） / 'Detection' = 遮断せずログ記録のみ（誤検知調査用）
-      mode: 'Prevention'
+      mode: wafMode
       requestBodyCheck: true
       maxRequestBodySizeInKb: 128
       // Laravel 経由のファイルアップロード上限（MB）
@@ -319,6 +329,13 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
             // Container Apps は Host ヘッダー / SNI で内部ルーティングするため true 必須
             pickHostNameFromBackendAddress: true
             requestTimeout: 30
+            ...(!empty(healthCheckPath)
+              ? {
+                  probe: {
+                    id: resourceId('Microsoft.Network/applicationGateways/probes', appGwName, 'acaHealthProbe')
+                  }
+                }
+              : {})
           }
         }
       ],
@@ -339,6 +356,29 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
           ]
         : []
     )
+    // カスタムヘルスプローブ（healthCheckPath 指定時のみ作成）
+    ...(!empty(healthCheckPath)
+      ? {
+          probes: [
+            {
+              name: 'acaHealthProbe'
+              properties: {
+                protocol: 'Https'
+                path: healthCheckPath
+                interval: 30
+                timeout: 15
+                unhealthyThreshold: 3
+                pickHostNameFromBackendHttpSettings: true
+                match: {
+                  statusCodes: [
+                    '200-399'
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      : {})
     // 外部リクエストの受付口（フロントエンド IP × ポートの組み合わせ）
     httpListeners: concat(
       [

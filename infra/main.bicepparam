@@ -71,6 +71,8 @@ param containerAppMaxReplicas = 5                   // 最大台数（アクセ�
 
 // Application Gateway（入口のロードバランサー＋WAF）
 param appGatewaySkuName = 'WAF_v2'                  // 'WAF_v2'（攻撃防御あり）| 'Standard_v2'（WAF なし）
+param wafMode = 'Prevention'                        // 'Detection'（初期検証・誤検知確認用）| 'Prevention'（本番・攻撃遮断）
+param healthCheckPath = ''                          // 例: '/up' や '/api/health'（空文字なら既定プローブ。Laravel 導入後に指定推奨）
 param appGatewayMinCapacity = 1                     // 最小キャパシティ（0〜10）
 param appGatewayMaxCapacity = 5                     // 最大キャパシティ（2〜125）
 
@@ -105,6 +107,22 @@ param postgresAdminPassword = readEnvironmentVariable('POSTGRES_ADMIN_PASSWORD')
 param postgresAllowedIps = []
 
 // -----------------------------------------------------------------------------
+// 4-2. Laravel APP_KEY & Microsoft Graph API メール送信設定
+// -----------------------------------------------------------------------------
+// Laravel の APP_KEY（`php artisan key:generate --show` で生成し環境変数へセット。未設定ならスキップ）
+//   export LARAVEL_APP_KEY='base64:...'
+param laravelAppKey = readEnvironmentVariable('LARAVEL_APP_KEY', '')
+
+// Microsoft Graph API（Entra ID アプリ登録 + Mail.Send アプリケーション権限）でメール送信する設定
+// ※ シークレットは環境変数 MS_GRAPH_CLIENT_SECRET で渡し、Key Vault 経由で Container Apps へ安全に注入されます
+//   export MS_GRAPH_CLIENT_SECRET='<Entra ID アプリのクライアントシークレット>'
+param msGraphTenantId = ''                          // 空文字なら現在の Azure サブスクリプションのテナント ID を自動使用
+param msGraphClientId = ''                          // Entra ID アプリ登録のクライアント ID（UUID）
+param msGraphClientSecret = readEnvironmentVariable('MS_GRAPH_CLIENT_SECRET', '')
+param msGraphSenderAddress = ''                     // 送信元メールアドレス（例: 'noreply@example.com'）
+param mailFromName = ''                             // 送信者表示名（例: 'My App'）
+
+// -----------------------------------------------------------------------------
 // 5. DB 定期バックアップジョブ（Container Apps Job → Blob db-backups）
 // -----------------------------------------------------------------------------
 param enableDbBackupJob = true
@@ -128,3 +146,6 @@ param dbBackupBlobRetentionDays = 0
 //   'ops@example.com'
 // ]
 param alertEmails = []
+// 月額コスト予算アラートの上限金額（サブスクリプション請求通貨。0 で無効。alertEmails 指定時のみ有効）
+// 例: 請求通貨が JPY なら 50000（5 万円）、USD なら 300（$300）。実績 80% / 100%・予測 100% でメール通知
+param monthlyBudgetAmount = 0
