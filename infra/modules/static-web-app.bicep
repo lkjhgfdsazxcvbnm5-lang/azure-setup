@@ -2,7 +2,7 @@
 // static-web-app.bicep — 静的フロントエンド配信（Static Web Apps）
 // =============================================================================
 // 【このファイルで作るもの】
-//   Svelte でビルドした画面ファイルを配信する Static Web Apps を作成します。
+//   フロントエンドの静的 Web App を配信する Static Web Apps を作成します。
 //   ※ infra/main.bicepparam で enableStaticWebApp = false にすると作成をスキップします。
 //
 // 【ポイント】

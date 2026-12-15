@@ -2,7 +2,7 @@
 // main.bicep — 全体をまとめるメイン設計図
 // =============================================================================
 // 【このファイルで作るもの】
-//   Resource Group（管理用の箱）を作成し、その中に Laravel + Svelte アプリ用の
+//   Resource Group（管理用の箱）を作成し、その中に Laravel + 静的 Web App 用の
 //   Azure リソース一式を正しい順番で自動構築します。
 //
 // 【ポイント】
@@ -43,8 +43,8 @@ param environmentName string = 'prod'
 @maxLength(8)
 param namePrefix string = 'azsetup'
 
-@description('Static Web Apps（Svelte）と Private Endpoint を作成するかどうか（false にすると全リクエストを Container Apps へ転送）。')
-// true: Static Web Apps（Svelte）を作成しルート（/*）へ配置 / false: SWA を作成せず全アクセスを Container Apps へ転送
+@description('Static Web Apps（静的 Web App）と Private Endpoint を作成するかどうか（false にすると全リクエストを Container Apps へ転送）。')
+// true: Static Web Apps（静的 Web App）を作成しルート（/*）へ配置 / false: SWA を作成せず全アクセスを Container Apps へ転送
 param enableStaticWebApp bool = true
 
 @description('Container Apps（Laravel）へ振り分ける URL パスパターン一覧。')
@@ -343,7 +343,7 @@ module acr 'modules/acr.bicep' = {
   }
 }
 
-// 3-4. Static Web Apps（Svelte フロントエンド配信・パブリックアクセス遮断）
+// 3-4. Static Web Apps（静的 Web App 配信・パブリックアクセス遮断）
 //      ※ enableStaticWebApp = false の場合は作成をスキップ
 //      @see infra/modules/static-web-app.bicep
 module staticWebApp 'modules/static-web-app.bicep' = if (enableStaticWebApp) {

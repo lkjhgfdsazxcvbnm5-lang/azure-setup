@@ -12,7 +12,7 @@
 //              ACME ストレージへ転送し、それ以外は HTTPS:443 へ 301 リダイレクト
 //
 // 【バックエンド通信】
-//   ・Static Web Apps（Svelte） : HTTPS:443（Private Endpoint）
+//   ・Static Web Apps（静的 Web App） : HTTPS:443（Private Endpoint）
 //   ・Container Apps（Laravel） : HTTPS:443（VNet 内部 E2E TLS）
 //
 // 【参考リンク（Microsoft 公式ドキュメント）】
@@ -45,7 +45,7 @@ param backendFqdn string
 @description('Static Web Apps とのパスベースルーティングを有効にするかどうか（false で全アクセスを Container Apps へ転送）。')
 param enableStaticWebApp bool = true
 
-@description('転送先となる Static Web Apps（Svelte）のホスト名（enableStaticWebApp = true 時に使用）。')
+@description('転送先となる Static Web Apps（静的 Web App）のホスト名（enableStaticWebApp = true 時に使用）。')
 param staticWebAppFqdn string = ''
 
 @description('Container Apps（Laravel）へ振り分ける URL パスパターン一覧。')
@@ -295,7 +295,7 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
       enableStaticWebApp
         ? [
             {
-              // Static Web Apps（Svelte）向け：HTTPS:443 が必須
+              // Static Web Apps（静的 Web App）向け：HTTPS:443 が必須
               name: 'swaHttpsSettings'
               properties: {
                 port: 443
@@ -400,7 +400,7 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
             {
               name: 'appUrlPathMap'
               properties: {
-                // どの pathRules にも一致しないリクエスト（/*）は Static Web Apps（Svelte）へ転送
+                // どの pathRules にも一致しないリクエスト（/*）は Static Web Apps（静的 Web App）へ転送
                 defaultBackendAddressPool: {
                   id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'swaBackendPool')
                 }

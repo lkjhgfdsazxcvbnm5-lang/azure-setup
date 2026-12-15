@@ -22,8 +22,8 @@ param namePrefix = 'azsetup'               // リソース名の先頭に付く�
 // -----------------------------------------------------------------------------
 // 2. ルーティング設定（Static Web Apps を使うか／どのパスを Laravel へ流すか）
 // -----------------------------------------------------------------------------
-// Static Web Apps（Svelte）を使うかどうか
-//   true  : Static Web Apps を作成し、「/* → Svelte」「下のパス → Laravel」に振り分け
+// Static Web Apps（静的 Web App）を使うかどうか
+//   true  : Static Web Apps を作成し、「/* → 静的 Web App」「下のパス → Laravel」に振り分け
 //   false : Static Web Apps を作らず、全アクセス（/*）を直接 Laravel（Container Apps）へ転送
 param enableStaticWebApp = true
 

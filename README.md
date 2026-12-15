@@ -1,6 +1,6 @@
 # azure-setup
 
-Laravel（Apache + PHP）と Svelte の Web アプリを動かすための Azure インフラ一式を、コード（**Bicep**）で自動構築するリポジトリです。
+Laravel（Apache + PHP）と静的 Web App（Static Web Apps）の Web アプリを動かすための Azure インフラ一式を、コード（**Bicep**）で自動構築するリポジトリです。
 
 Azure Portal で画面をポチポチ操作しなくても、設定ファイルを書き換えてコマンドを実行するだけで、本番向けの安全な環境をまるごと作れます。
 
@@ -153,7 +153,7 @@ bash scripts/destroy.sh <prefix> <env>
 | **Container Apps Job (DB Backup)** | 毎日 `pg_dump` して圧縮し、Managed Identity で Blob（Cold 層）へ直接保存する定期ジョブ | Cron `0 18 * * *` (JST 03:00) / `Cold` 層 | `modules/db-backup-job.bicep` |
 | **Container Apps Job (TLS Cert)** | Let's Encrypt HTTP-01 で証明書を自動取得・更新し Key Vault へ登録（`tlsMode = 'auto'` 時のみ） | Cron `0 19 * * 0` (JST 日曜 04:00) | `modules/tls-cert-job.bicep` |
 | **Azure Container Registry (ACR)** | Docker イメージを保存する専用レジストリ（Push はキー、Pull は自動認証） | `Basic` | `modules/acr.bicep` |
-| **Static Web Apps** | Svelte などの静的サイトを配信（`enableStaticWebApp = false` で作成スキップ） | `Standard` / `eastasia` | `modules/static-web-app.bicep` |
+| **Static Web Apps** | 静的 Web App（フロントエンド）を配信（`enableStaticWebApp = false` で作成スキップ） | `Standard` / `eastasia` | `modules/static-web-app.bicep` |
 
 ### データとファイル保管
 | リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |

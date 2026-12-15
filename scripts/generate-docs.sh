@@ -240,7 +240,7 @@ EOF
 EOF
   if [[ "$SWA_ENABLED" == "true" ]]; then
     cat <<EOF
-| \`/*\`（デフォルト） | Static Web Apps (Svelte) | \`https://${SWA_HOST:-<pending>}\`（Private Endpoint 経由） |
+| \`/*\`（デフォルト） | Static Web Apps（静的 Web App） | \`https://${SWA_HOST:-<pending>}\`（Private Endpoint 経由） |
 | \`${CONTAINER_PATHS_CSV}\` | Container Apps (Laravel) | \`https://${ACA_FQDN:-<pending>}\`（VNet 内部 E2E TLS） |
 EOF
   else
@@ -308,7 +308,7 @@ EOF
   if [[ "$SWA_ENABLED" == "true" ]]; then
     cat <<EOF
 
-### 2. Svelte (Static Web Apps) のデプロイ
+### 2. 静的 Web App (Static Web Apps) のデプロイ
 \`\`\`bash
 npx @azure/static-web-apps-cli deploy ./build \\
   --deployment-token "\${SWA_DEPLOYMENT_TOKEN}" \\
