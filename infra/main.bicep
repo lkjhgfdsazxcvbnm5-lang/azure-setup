@@ -58,7 +58,7 @@ param containerAppPaths array = [
 // 各リソースのプラン（SKU・スペック）パラメータ
 // -----------------------------------------------------------------------------
 @description('Log Analytics のログ保持日数（30〜730 日）。')
-param logRetentionInDays int = 90
+param logRetentionInDays int = 31
 
 @description('ストレージアカウントの SKU 名（冗長性プラン）。')
 @allowed([
@@ -74,7 +74,7 @@ param storageSkuName string = 'Standard_ZRS'
   'Standard'
   'Premium'
 ])
-param acrSkuName string = 'Standard'
+param acrSkuName string = 'Basic'
 
 @description('Static Web Apps の SKU 名（Private Endpoint 利用には Standard が必須）。')
 @allowed([
@@ -83,8 +83,8 @@ param acrSkuName string = 'Standard'
 ])
 param staticWebAppSkuName string = 'Standard'
 
-@description('PostgreSQL のコンピュート SKU 名（例: Standard_D2ds_v4）。')
-param postgresSkuName string = 'Standard_D2ds_v4'
+@description('PostgreSQL のコンピュート SKU 名（例: Standard_B2s / Standard_D2ds_v4）。')
+param postgresSkuName string = 'Standard_B2s'
 
 @description('PostgreSQL の SKU 階層（Burstable / GeneralPurpose / MemoryOptimized）。')
 @allowed([
@@ -92,15 +92,15 @@ param postgresSkuName string = 'Standard_D2ds_v4'
   'GeneralPurpose'
   'MemoryOptimized'
 ])
-param postgresSkuTier string = 'GeneralPurpose'
+param postgresSkuTier string = 'Burstable'
 
 @description('PostgreSQL のストレージ容量（GB）。')
-param postgresStorageSizeGB int = 64
+param postgresStorageSizeGB int = 32
 
 @description('PostgreSQL のバックアップ保持日数（7〜35 日）。')
 @minValue(7)
 @maxValue(35)
-param postgresBackupRetentionDays int = 14
+param postgresBackupRetentionDays int = 7
 
 @description('PostgreSQL の高可用性モード（ZoneRedundant / SameZone / Disabled）。')
 @allowed([
@@ -108,7 +108,7 @@ param postgresBackupRetentionDays int = 14
   'ZoneRedundant'
   'SameZone'
 ])
-param postgresHighAvailabilityMode string = 'ZoneRedundant'
+param postgresHighAvailabilityMode string = 'Disabled'
 
 @description('Redis の SKU 名（Basic / Standard / Premium）。')
 @allowed([
@@ -116,7 +116,7 @@ param postgresHighAvailabilityMode string = 'ZoneRedundant'
   'Standard'
   'Premium'
 ])
-param redisSkuName string = 'Standard'
+param redisSkuName string = 'Basic'
 
 @description('Redis の SKU ファミリー（Basic/Standard は C、Premium は P）。')
 @allowed([
@@ -128,16 +128,16 @@ param redisSkuFamily string = 'C'
 @description('Redis のキャッシュ容量サイズ（C は 0〜6、P は 1〜5）。')
 @minValue(0)
 @maxValue(6)
-param redisSkuCapacity int = 1
+param redisSkuCapacity int = 0
 
 @description('Container Apps 環境のゾーン冗長を有効にするかどうか。')
 param containerAppZoneRedundant bool = true
 
-@description('Container App レプリカ 1 つあたりの CPU コア数（例: 0.25 / 0.5 / 1.0）。')
-param containerAppCpu string = '0.5'
+@description('Container App レプリカ 1 つあたりの CPU コア数（例: 0.25 / 0.5 / 1.0 / 2.0）。')
+param containerAppCpu string = '2.0'
 
-@description('Container App レプリカ 1 つあたりのメモリ容量（例: 0.5Gi / 1Gi / 2Gi）。')
-param containerAppMemory string = '1Gi'
+@description('Container App レプリカ 1 つあたりのメモリ容量（例: 0.5Gi / 1Gi / 2Gi / 4Gi）。')
+param containerAppMemory string = '4Gi'
 
 @description('Container App の最小レプリカ数（0 でアイドル時ゼロスケール）。')
 @minValue(0)

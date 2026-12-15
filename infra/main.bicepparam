@@ -39,33 +39,33 @@ param containerAppPaths = [
 // -----------------------------------------------------------------------------
 
 // Log Analytics（ログの保存日数：30〜730 日）
-param logRetentionInDays = 90
+param logRetentionInDays = 31
 
 // Blob Storage（冗長性プラン：'Standard_LRS' | 'Standard_ZRS' | 'Standard_GRS'）
 param storageSkuName = 'Standard_ZRS'
 
 // Azure Container Registry（Docker イメージ置き場：'Basic' | 'Standard' | 'Premium'）
-param acrSkuName = 'Standard'
+param acrSkuName = 'Basic'
 
 // Static Web Apps（Private Endpoint を使う構成のため 'Standard' を指定）
 param staticWebAppSkuName = 'Standard'
 
 // PostgreSQL（データベースのマシン性能・容量・バックアップ・高可用性）
-param postgresSkuName = 'Standard_D2ds_v4'          // マシンサイズ
-param postgresSkuTier = 'GeneralPurpose'            // 階層（'Burstable' | 'GeneralPurpose' | 'MemoryOptimized'）
-param postgresStorageSizeGB = 64                    // ディスク容量（GB）
-param postgresBackupRetentionDays = 14              // バックアップ保持日数（7〜35 日）
-param postgresHighAvailabilityMode = 'ZoneRedundant'// 高可用性（'ZoneRedundant' | 'SameZone' | 'Disabled'）
+param postgresSkuName = 'Standard_B2s'              // マシンサイズ
+param postgresSkuTier = 'Burstable'                 // 階層（'Burstable' | 'GeneralPurpose' | 'MemoryOptimized'）
+param postgresStorageSizeGB = 32                    // ディスク容量（GB）
+param postgresBackupRetentionDays = 7               // バックアップ保持日数（7〜35 日）
+param postgresHighAvailabilityMode = 'Disabled'     // 高可用性（'ZoneRedundant' | 'SameZone' | 'Disabled'）
 
-// Azure Cache for Redis（キャッシュのサイズ：Standard C1 = 1GB・2 台構成）
-param redisSkuName = 'Standard'                     // 'Basic' | 'Standard' | 'Premium'
+// Azure Cache for Redis（キャッシュのサイズ：Basic C0 = 250MB・1 台構成）
+param redisSkuName = 'Basic'                        // 'Basic' | 'Standard' | 'Premium'
 param redisSkuFamily = 'C'                          // Basic/Standard は 'C'、Premium は 'P'
-param redisSkuCapacity = 1                          // 容量レベル（C は 0〜6、P は 1〜5）
+param redisSkuCapacity = 0                          // 容量レベル（C は 0〜6、P は 1〜5）
 
 // Container Apps（Laravel コンテナのスペックと自動スケール台数）
 param containerAppZoneRedundant = true              // ゾーン冗長（障害時の耐性を高める）
-param containerAppCpu = '0.5'                       // 1 台あたりの CPU コア数
-param containerAppMemory = '1Gi'                    // 1 台あたりのメモリ容量
+param containerAppCpu = '2.0'                       // 1 台あたりの CPU コア数
+param containerAppMemory = '4Gi'                    // 1 台あたりのメモリ容量
 param containerAppMinReplicas = 1                   // 最小台数（1 以上で常時起動）
 param containerAppMaxReplicas = 5                   // 最大台数（アクセス増時の上限）
 

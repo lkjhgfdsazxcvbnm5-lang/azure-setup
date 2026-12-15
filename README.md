@@ -119,15 +119,15 @@ bash scripts/destroy.sh <prefix> <env>
 ### アプリとフロントエンド
 | リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
 | :--- | :--- | :--- | :--- |
-| **Container Apps** | Apache + PHP + Laravel のコンテナを動かす実行基盤（自動スケール対応） | `0.5 vCPU / 1Gi` / 1〜5 台 | `modules/container-apps.bicep` |
-| **Azure Container Registry (ACR)** | Docker イメージを保存する専用レジストリ（Push はキー、Pull は自動認証） | `Standard` | `modules/acr.bicep` |
+| **Container Apps** | Apache + PHP + Laravel のコンテナを動かす実行基盤（自動スケール対応） | `2.0 vCPU / 4Gi` / 1〜5 台 | `modules/container-apps.bicep` |
+| **Azure Container Registry (ACR)** | Docker イメージを保存する専用レジストリ（Push はキー、Pull は自動認証） | `Basic` | `modules/acr.bicep` |
 | **Static Web Apps** | Svelte などの静的サイトを配信（`enableStaticWebApp = false` で作成スキップ） | `Standard` / `eastasia` | `modules/static-web-app.bicep` |
 
 ### データとファイル保管
 | リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
 | :--- | :--- | :--- | :--- |
-| **PostgreSQL Flexible Server** | アプリのメインデータベース（初期 DB `appdb`・内部は Private Endpoint・外部は固定 IP 許可） | v16 / `Standard_D2ds_v4` / 64GB / HA | `modules/postgresql.bicep` |
-| **Azure Cache for Redis** | キャッシュ・セッション・キュー用の高速メモリ DB（TLS 暗号化・完全閉域） | `Standard C1` (1GB) | `modules/redis.bicep` |
+| **PostgreSQL Flexible Server** | アプリのメインデータベース（初期 DB `appdb`・内部は Private Endpoint・外部は固定 IP 許可） | v16 / `Standard_B2s` / 32GB / バックアップ 7 日 / HA オフ | `modules/postgresql.bicep` |
+| **Azure Cache for Redis** | キャッシュ・セッション・キュー用の高速メモリ DB（TLS 暗号化・完全閉域） | `Basic C0` (250MB) | `modules/redis.bicep` |
 | **Blob Storage** | ユーザーがアップロードした画像やファイルを保存（`uploads` コンテナ作成） | `Standard_ZRS` / VNet 限定（Service Endpoint） | `modules/storage.bicep` |
 
 ### セキュリティ・管理・監視
@@ -136,7 +136,7 @@ bash scripts/destroy.sh <prefix> <env>
 | **Resource Group** | このプロジェクトの全リソースをひとまとめにする管理用の箱 | `rg-azsetup-prod` (`japaneast`) | `infra/main.bicep` |
 | **Key Vault** | DB・Redis・Storage のパスワードやキーを安全に保管する金庫 | `Standard` / RBAC / 90 日保護 | `modules/key-vault.bicep` |
 | **Managed Identity** | Container Apps がパスワードなしで ACR・Key Vault・Blob に接続するための ID | User-Assigned | `modules/identity.bicep` |
-| **Log Analytics** | アプリの標準出力ログや Application Gateway のアクセスログを集約 | `PerGB2018` / 90 日保持 | `modules/log-analytics.bicep` |
+| **Log Analytics** | アプリの標準出力ログや Application Gateway のアクセスログを集約 | `PerGB2018` / 31 日保持 | `modules/log-analytics.bicep` |
 
 ---
 
