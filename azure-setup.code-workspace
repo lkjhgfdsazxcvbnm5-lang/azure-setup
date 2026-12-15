@@ -9,7 +9,12 @@
     "files.trimTrailingWhitespace": true,
     "files.insertFinalNewline": true,
     "[bicep]": {
-      "editor.defaultFormatter": "ms-azuretools.vscode-bicep"
+      "editor.defaultFormatter": "ms-azuretools.vscode-bicep",
+      "editor.formatOnSave": false
+    },
+    "[bicep-params]": {
+      "editor.defaultFormatter": "ms-azuretools.vscode-bicep",
+      "editor.formatOnSave": false
     }
   },
   "extensions": {
