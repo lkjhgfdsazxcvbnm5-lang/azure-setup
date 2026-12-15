@@ -95,8 +95,13 @@ param postgresAllowedIps = []
 param enableDbBackupJob = true
 // Cron スケジュールは UTC 指定（'0 18 * * *' = 毎日 日本時間 03:00）
 param dbBackupCronExpression = '0 18 * * *'
-// db-backups コンテナ内のバックアップ保持日数（ライフサイクルポリシーで自動削除）
-param dbBackupBlobRetentionDays = 30
+// db-backups へのアップロード時アクセス層（'Hot' | 'Cool' | 'Cold'）
+// デフォルト: 最初から最安の Cold 層へ直接保存し、自動階層移動・自動削除はすべて無効（0）
+param dbBackupBlobAccessTier = 'Cold'
+// ライフサイクル設定（0 で無効 / 自動削除なし。後から日数指定で自動移動・削除を有効化可能）
+param dbBackupBlobTierToCoolDays = 0
+param dbBackupBlobTierToColdDays = 0
+param dbBackupBlobRetentionDays = 0
 
 // -----------------------------------------------------------------------------
 // 6. 異常検知メール通知（Azure Monitor アラート）

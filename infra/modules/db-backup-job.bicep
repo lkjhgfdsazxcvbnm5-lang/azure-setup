@@ -3,7 +3,7 @@
 // =============================================================================
 // 【このファイルで作るもの】
 //   同じ Container Apps 環境（snet-aca）内にスケジュール実行型のジョブを作成し、
-//   毎日 pg_dump で DB を圧縮ダンプして Blob Storage（db-backups コンテナ）へ保存します。
+//   毎日 pg_dump で DB を圧縮ダンプして Blob Storage（db-backups コンテナ）の指定アクセス層（既定: Cold）へ直接保存します。
 //
 // 【ポイント】
 //   ・snet-aca 内で動作するため PostgreSQL（Private Endpoint）および
@@ -80,6 +80,14 @@ param blobEndpoint string
 @description('バックアップ保存先の Blob コンテナー名。')
 param backupContainerName string = 'db-backups'
 
+@description('アップロード時に Blob へ設定するアクセス層（Hot / Cool / Cold）。')
+@allowed([
+  'Hot'
+  'Cool'
+  'Cold'
+])
+param blobAccessTier string = 'Cold'
+
 var jobName = take('caj-dbbackup-${namePrefix}-${environmentName}', 32)
 
 // Bicep の複数行生文字列（'''...'''）を使うことで $ や ${...} をシェル変数としてそのまま渡す
@@ -103,12 +111,13 @@ if [ -z "${TOKEN}" ]; then
   exit 1
 fi
 UPLOAD_URL="${AZURE_STORAGE_URL%/}/${AZURE_BACKUP_CONTAINER}/${FILE_NAME}"
-echo "[db-backup] Uploading to ${UPLOAD_URL}..."
+echo "[db-backup] Uploading to ${UPLOAD_URL} (tier=${AZURE_BLOB_ACCESS_TIER})..."
 curl --fail-with-body -sS -X PUT "${UPLOAD_URL}" \
   -H "Authorization: Bearer ${TOKEN}" \
   -H "x-ms-version: 2023-11-03" \
   -H "x-ms-date: $(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S GMT')" \
   -H "x-ms-blob-type: BlockBlob" \
+  -H "x-ms-access-tier: ${AZURE_BLOB_ACCESS_TIER}" \
   -H "Content-Type: application/gzip" \
   --upload-file "${DUMP_PATH}"
 rm -f "${DUMP_PATH}"
@@ -202,6 +211,10 @@ resource dbBackupJob 'Microsoft.App/jobs@2025-01-01' = {
             {
               name: 'AZURE_BACKUP_CONTAINER'
               value: backupContainerName
+            }
+            {
+              name: 'AZURE_BLOB_ACCESS_TIER'
+              value: blobAccessTier
             }
           ]
         }

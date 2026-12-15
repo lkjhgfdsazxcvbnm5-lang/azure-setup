@@ -187,9 +187,25 @@ param enableDbBackupJob bool = true
 @description('DB バックアップを実行する Cron スケジュール式（UTC。0 18 * * * = 日本時間 03:00）。')
 param dbBackupCronExpression string = '0 18 * * *'
 
-@description('db-backups コンテナー内のバックアップを自動削除するまでの保持日数（日）。')
-@minValue(1)
-param dbBackupBlobRetentionDays int = 30
+@description('DB バックアップを Blob Storage へ保存する際のアクセス層（Hot / Cool / Cold）。')
+@allowed([
+  'Hot'
+  'Cool'
+  'Cold'
+])
+param dbBackupBlobAccessTier string = 'Cold'
+
+@description('db-backups コンテナー内のバックアップを Cool 層へ自動移動するまでの日数（0 で無効）。')
+@minValue(0)
+param dbBackupBlobTierToCoolDays int = 0
+
+@description('db-backups コンテナー内のバックアップを Cold 層へ自動移動するまでの日数（0 で無効）。')
+@minValue(0)
+param dbBackupBlobTierToColdDays int = 0
+
+@description('db-backups コンテナー内のバックアップを自動削除するまでの保持日数（0 で自動削除なし）。')
+@minValue(0)
+param dbBackupBlobRetentionDays int = 0
 
 // -----------------------------------------------------------------------------
 // 監視・アラートメール通知設定
@@ -272,6 +288,8 @@ module storage 'modules/storage.bicep' = {
     location: location
     namePrefix: namePrefix
     skuName: storageSkuName
+    backupTierToCoolDays: dbBackupBlobTierToCoolDays
+    backupTierToColdDays: dbBackupBlobTierToColdDays
     backupRetentionDays: dbBackupBlobRetentionDays
     tags: tags
     managedIdentityPrincipalId: identity.outputs.principalId
@@ -514,6 +532,7 @@ module dbBackupJob 'modules/db-backup-job.bicep' = if (enableDbBackupJob) {
     dbPasswordSecretUri: keyVault.outputs.dbCredSecretUri
     blobEndpoint: storage.outputs.blobEndpoint
     backupContainerName: storage.outputs.backupContainerName
+    blobAccessTier: dbBackupBlobAccessTier
   }
   dependsOn: [
     postgresqlPrivateEndpoint

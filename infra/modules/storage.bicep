@@ -4,7 +4,7 @@
 // 【このファイルで作るもの】
 //   Laravel アプリからアップロードされる画像・PDF・添付ファイルを保存する
 //   Storage Account と、初期コンテナ（uploads / db-backups）および
-//   DB バックアップ用ライフサイクル管理（自動削除）ポリシーを作成します。
+//   DB バックアップ用ライフサイクル管理（Cool / Cold 階層移動・任意で自動削除）ポリシーを作成します。
 //
 // 【ポイント】
 //   ・インターネットからの直接アクセスを遮断し、VNet Service Endpoint（snet-aca）からのみ接続できます
@@ -34,9 +34,17 @@ param containerName string = 'uploads'
 @description('DB バックアップを保存する Blob コンテナー名。')
 param backupContainerName string = 'db-backups'
 
-@description('db-backups コンテナー内のバックアップを自動削除するまでの保持日数（日）。')
-@minValue(1)
-param backupRetentionDays int = 30
+@description('db-backups コンテナー内のバックアップを Cool 層へ自動移動するまでの日数（0 で無効）。')
+@minValue(0)
+param backupTierToCoolDays int = 0
+
+@description('db-backups コンテナー内のバックアップを Cold 層へ自動移動するまでの日数（0 で無効）。')
+@minValue(0)
+param backupTierToColdDays int = 0
+
+@description('db-backups コンテナー内のバックアップを自動削除するまでの保持日数（0 で自動削除なし）。')
+@minValue(0)
+param backupRetentionDays int = 0
 
 @description('ストレージアカウントの SKU 名（Standard_LRS / Standard_ZRS / Standard_GRS）。')
 @allowed([
@@ -58,6 +66,9 @@ var storageAccountName = take('st${toLower(namePrefix)}${uniqueString(resourceGr
 
 // Azure 組み込みロール「Storage Blob Data Contributor」（Blob コンテナ・データの読み書き削除権限）
 var blobDataContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
+
+// ライフサイクル管理アクション（Cool 移動 / Cold 移動 / 自動削除）のいずれかが有効か判定
+var hasLifecycleAction = backupTierToCoolDays > 0 || backupTierToColdDays > 0 || backupRetentionDays > 0
 
 // -----------------------------------------------------------------------------
 // 1. Storage Account 本体（汎用 v2）
@@ -120,16 +131,16 @@ resource backupContainer 'Microsoft.Storage/storageAccounts/blobServices/contain
 }
 
 // -----------------------------------------------------------------------------
-// 5. ライフサイクル管理ポリシー（db-backups の古いバックアップを自動削除）
+// 5. ライフサイクル管理ポリシー（db-backups の階層移動・任意で自動削除）
 // -----------------------------------------------------------------------------
-resource managementPolicy 'Microsoft.Storage/storageAccounts/managementPolicies@2025-01-01' = {
+resource managementPolicy 'Microsoft.Storage/storageAccounts/managementPolicies@2025-01-01' = if (hasLifecycleAction) {
   parent: storageAccount
   name: 'default'
   properties: {
     policy: {
       rules: [
         {
-          name: 'delete-expired-db-backups'
+          name: 'manage-db-backups-lifecycle'
           type: 'Lifecycle'
           enabled: true
           definition: {
@@ -143,9 +154,27 @@ resource managementPolicy 'Microsoft.Storage/storageAccounts/managementPolicies@
             }
             actions: {
               baseBlob: {
-                delete: {
-                  daysAfterModificationGreaterThan: backupRetentionDays
-                }
+                ...(backupTierToCoolDays > 0
+                  ? {
+                      tierToCool: {
+                        daysAfterModificationGreaterThan: backupTierToCoolDays
+                      }
+                    }
+                  : {})
+                ...(backupTierToColdDays > 0
+                  ? {
+                      tierToCold: {
+                        daysAfterModificationGreaterThan: backupTierToColdDays
+                      }
+                    }
+                  : {})
+                ...(backupRetentionDays > 0
+                  ? {
+                      delete: {
+                        daysAfterModificationGreaterThan: backupRetentionDays
+                      }
+                    }
+                  : {})
               }
             }
           }

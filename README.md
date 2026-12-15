@@ -52,7 +52,10 @@ az account set --subscription "<使用するサブスクリプションIDまた�
 | `postgresAllowedIps` | `[]`（空） | 外部から PostgreSQL へ接続を許可する固定 IPv4 一覧（空なら VNet 内のみ） |
 | `enableDbBackupJob` | `true` | 毎日の DB バックアップ用 Container Apps Job を作成するかどうか |
 | `dbBackupCronExpression` | `'0 18 * * *'` | DB バックアップの実行スケジュール（UTC。`0 18 * * *` = 日本時間 03:00） |
-| `dbBackupBlobRetentionDays` | `30` | `db-backups` コンテナ内のダンプを自動削除するまでの保持日数 |
+| `dbBackupBlobAccessTier` | `'Cold'` | `db-backups` へアップロードする際の初期アクセス層（`'Hot'` / `'Cool'` / `'Cold'`） |
+| `dbBackupBlobTierToCoolDays` | `0` | `db-backups` コンテナ内のダンプを Cool 層へ自動移動する日数（`0` で無効） |
+| `dbBackupBlobTierToColdDays` | `0` | `db-backups` コンテナ内のダンプを Cold 層へ自動移動する日数（`0` で無効） |
+| `dbBackupBlobRetentionDays` | `0` | `db-backups` コンテナ内のダンプを自動削除するまでの保持日数（`0` で自動削除なし） |
 | `alertEmails` | `[]`（空） | 異常検知メールを送信する宛先一覧（空ならアラートを作成しない） |
 | 各 `...SkuName` など | 本番向け設定 | PostgreSQL・Redis・App Gateway・Container Apps 等のプラン・スペック |
 
@@ -115,7 +118,7 @@ bash scripts/destroy.sh <prefix> <env>
 | リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
 | :--- | :--- | :--- | :--- |
 | **Container Apps** | Apache + PHP + Laravel のコンテナを動かす実行基盤（自動スケール対応） | `2.0 vCPU / 4Gi` / 1〜5 台 | `modules/container-apps.bicep` |
-| **Container Apps Job (DB Backup)** | 毎日 `pg_dump` して圧縮し、Managed Identity で Blob へ保存する定期ジョブ | Cron `0 18 * * *` (JST 03:00) | `modules/db-backup-job.bicep` |
+| **Container Apps Job (DB Backup)** | 毎日 `pg_dump` して圧縮し、Managed Identity で Blob（Cold 層）へ直接保存する定期ジョブ | Cron `0 18 * * *` (JST 03:00) / `Cold` 層 | `modules/db-backup-job.bicep` |
 | **Azure Container Registry (ACR)** | Docker イメージを保存する専用レジストリ（Push はキー、Pull は自動認証） | `Basic` | `modules/acr.bicep` |
 | **Static Web Apps** | Svelte などの静的サイトを配信（`enableStaticWebApp = false` で作成スキップ） | `Standard` / `eastasia` | `modules/static-web-app.bicep` |
 
@@ -124,7 +127,7 @@ bash scripts/destroy.sh <prefix> <env>
 | :--- | :--- | :--- | :--- |
 | **PostgreSQL Flexible Server** | アプリのメインデータベース（初期 DB `appdb`・内部は Private Endpoint・外部は固定 IP 許可） | v16 / `Standard_B2s` / 32GB / バックアップ 7 日 / HA オフ | `modules/postgresql.bicep` |
 | **Azure Cache for Redis** | キャッシュ・セッション・キュー用の高速メモリ DB（TLS 暗号化・完全閉域） | `Basic C0` (250MB) | `modules/redis.bicep` |
-| **Blob Storage** | アップロード用 `uploads` と DB バックアップ用 `db-backups`（30 日で自動削除）を保存 | `Standard_ZRS` / VNet 限定（Service Endpoint） | `modules/storage.bicep` |
+| **Blob Storage** | アップロード用 `uploads` と DB バックアップ用 `db-backups`（最初から `Cold` 層保存・自動削除なし）を保存 | `Standard_ZRS` / VNet 限定（Service Endpoint） | `modules/storage.bicep` |
 
 ### セキュリティ・管理・監視
 | リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
