@@ -7,7 +7,7 @@
 //
 // 【ポイント】
 //   ・普段の設定変更（名前・プラン・SWA のオン／オフ等）は infra/main.bicepparam で行います
-//   ・このファイルが infra/modules/ 配下の 14 個の部品ファイルを順番に呼び出します
+//   ・このファイルが infra/modules/ 配下の 15 個の部品ファイルを順番に呼び出します
 //   ・全リソースを 1 つの Resource Group にまとめるため、削除も一括で行えます
 //
 // 【参考リンク（Microsoft 公式ドキュメント）】
@@ -116,7 +116,7 @@ param postgresHighAvailabilityMode string = 'Disabled'
   'Standard'
   'Premium'
 ])
-param redisSkuName string = 'Basic'
+param redisSkuName string = 'Standard'
 
 @description('Redis の SKU ファミリー（Basic/Standard は C、Premium は P）。')
 @allowed([
@@ -163,6 +163,32 @@ param appGatewayMinCapacity int = 1
 @minValue(2)
 @maxValue(125)
 param appGatewayMaxCapacity int = 5
+
+// -----------------------------------------------------------------------------
+// HTTPS / TLS 設定（手動証明書 / Let's Encrypt 自動更新をパラメータで切替）
+// -----------------------------------------------------------------------------
+@description('HTTPS / TLS モード（none: HTTP のみ / manual: Key Vault 手動証明書 / auto: Let\'s Encrypt HTTP-01 自動更新）。')
+@allowed([
+  'none'
+  'manual'
+  'auto'
+])
+param tlsMode string = 'none'
+
+@description('公開用の独自ドメイン名（例: app.example.com。相手先 DNS の A レコードで AppGW 固定 IP を向けるドメイン）。')
+param customDomain string = ''
+
+@description('Key Vault 上の TLS 証明書名（manual / auto 共通）。')
+param tlsCertificateName string = 'appgw-tls-cert'
+
+@description('Let\'s Encrypt 登録・期限通知用のメールアドレス（tlsMode = auto 時に必須）。')
+param acmeEmail string = ''
+
+@description('Let\'s Encrypt ステージング環境（テスト用・レート制限緩和）を使うかどうか（tlsMode = auto 時に使用）。')
+param acmeUseStaging bool = false
+
+@description('証明書自動更新チェックを実行する Cron スケジュール式（UTC。0 19 * * 0 = 毎週日曜 日本時間 04:00）。')
+param certRenewCronExpression string = '0 19 * * 0'
 
 // -----------------------------------------------------------------------------
 // データベース認証情報パラメータ
@@ -220,6 +246,10 @@ var tags = {
   managedBy: 'bicep'
 }
 
+var isTlsEnabled = tlsMode != 'none'
+var isAutoTls = tlsMode == 'auto'
+var appUrl = !empty(customDomain) ? '${isTlsEnabled ? 'https' : 'http'}://${customDomain}' : ''
+
 // =============================================================================
 // Step 1: Resource Group（すべてのリソースを入れる「箱」）
 //   @note 環境を削除する際は `bash scripts/destroy.sh` でこの箱ごと削除すれば課金を完全に止められる
@@ -235,7 +265,7 @@ resource rg 'Microsoft.Resources/resourceGroups@2025-04-01' = {
 //   以降のほぼすべてのリソースが参照する土台を最初に並列作成する
 // =============================================================================
 
-// 2-1. Container Apps 用の User-Assigned Managed Identity
+// 2-1. Container Apps / Jobs 用（＋ TLS 有効時は AppGW 専用）User-Assigned Managed Identity
 //      @see infra/modules/identity.bicep
 module identity 'modules/identity.bicep' = {
   name: 'id-${namePrefix}-${environmentName}'
@@ -245,6 +275,7 @@ module identity 'modules/identity.bicep' = {
     namePrefix: namePrefix
     environmentName: environmentName
     tags: tags
+    enableAppGatewayIdentity: isTlsEnabled
   }
 }
 
@@ -442,6 +473,10 @@ module keyVault 'modules/key-vault.bicep' = {
     environmentName: environmentName
     tags: tags
     managedIdentityPrincipalId: identity.outputs.principalId
+    enableAppGatewayCertAccess: isTlsEnabled
+    appGatewayIdentityPrincipalId: identity.outputs.appGatewayIdentityPrincipalId
+    enableAutoCertRenewal: isAutoTls
+    tlsCertificateName: tlsCertificateName
     postgresAdminPassword: postgresAdminPassword
     redisName: redis.outputs.name
     storageAccountName: storage.outputs.name
@@ -501,6 +536,7 @@ module containerApps 'modules/container-apps.bicep' = {
     blobEndpoint: storage.outputs.blobEndpoint
     blobContainerName: storage.outputs.containerName
     storageKeySecretUri: keyVault.outputs.storageCredSecretUri
+    appUrl: appUrl
   }
   // すべての Private Endpoint（名前解決含む）の準備が終わってから Container Apps を起動する
   dependsOn: [
@@ -540,7 +576,33 @@ module dbBackupJob 'modules/db-backup-job.bicep' = if (enableDbBackupJob) {
   ]
 }
 
-// 6-2. Application Gateway（外部アクセスを受け付け、enableStaticWebApp に応じてルーティング切替）
+// 6-3. Let's Encrypt HTTP-01 証明書自動取得・更新セット（tlsMode = 'auto' 時のみ作成）
+//      @see infra/modules/tls-cert-job.bicep
+module tlsCertJob 'modules/tls-cert-job.bicep' = if (isAutoTls) {
+  name: 'caj-cert-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    location: location
+    namePrefix: namePrefix
+    environmentName: environmentName
+    tags: tags
+    managedEnvironmentId: containerApps.outputs.environmentId
+    managedIdentityId: identity.outputs.id
+    managedIdentityPrincipalId: identity.outputs.principalId
+    managedIdentityClientId: identity.outputs.clientId
+    customDomain: customDomain
+    acmeEmail: acmeEmail
+    acmeUseStaging: acmeUseStaging
+    keyVaultUri: keyVault.outputs.vaultUri
+    tlsCertificateName: tlsCertificateName
+    cronExpression: certRenewCronExpression
+  }
+  dependsOn: [
+    keyVaultPrivateEndpoint
+  ]
+}
+
+// 6-4. Application Gateway（外部アクセスを受け付け、tlsMode / enableStaticWebApp に応じて自動構成）
 //      @see infra/modules/app-gateway.bicep
 module appGateway 'modules/app-gateway.bicep' = {
   name: 'agw-${namePrefix}-${environmentName}'
@@ -555,6 +617,10 @@ module appGateway 'modules/app-gateway.bicep' = {
     enableStaticWebApp: enableStaticWebApp
     staticWebAppFqdn: enableStaticWebApp ? staticWebApp!.outputs.defaultHostname : ''
     containerAppPaths: containerAppPaths
+    tlsMode: tlsMode
+    appGatewayIdentityId: identity.outputs.appGatewayIdentityId
+    tlsCertKeyVaultUri: isTlsEnabled ? keyVault.outputs.tlsCertKeyVaultUri : ''
+    acmeStorageBlobHost: isAutoTls ? tlsCertJob!.outputs.acmeStorageBlobHost : ''
     skuName: appGatewaySkuName
     minCapacity: appGatewayMinCapacity
     maxCapacity: appGatewayMaxCapacity
@@ -581,6 +647,7 @@ module alerts 'modules/alerts.bicep' = if (!empty(alertEmails)) {
     appGatewayId: appGateway.outputs.id
     containerAppId: containerApps.outputs.appId
     dbBackupJobId: enableDbBackupJob ? dbBackupJob!.outputs.id : ''
+    certRenewJobId: isAutoTls ? tlsCertJob!.outputs.jobId : ''
     postgresServerId: postgresql.outputs.id
     redisId: redis.outputs.id
   }
@@ -612,5 +679,8 @@ output redisSslPort int = redis.outputs.sslPort
 output containerAppName string = containerApps.outputs.appName
 output containerAppFqdn string = containerApps.outputs.fqdn
 output dbBackupJobName string = enableDbBackupJob ? dbBackupJob!.outputs.name : ''
+output tlsMode string = tlsMode
+output customDomain string = customDomain
+output tlsCertJobName string = isAutoTls ? tlsCertJob!.outputs.jobName : ''
 output alertActionGroupName string = !empty(alertEmails) ? alerts!.outputs.actionGroupName : ''
 output appGatewayPublicIp string = appGateway.outputs.publicIpAddress

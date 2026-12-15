@@ -57,6 +57,12 @@ az account set --subscription "<使用するサブスクリプションIDまた�
 | `dbBackupBlobTierToColdDays` | `0` | `db-backups` コンテナ内のダンプを Cold 層へ自動移動する日数（`0` で無効） |
 | `dbBackupBlobRetentionDays` | `0` | `db-backups` コンテナ内のダンプを自動削除するまでの保持日数（`0` で自動削除なし） |
 | `alertEmails` | `[]`（空） | 異常検知メールを送信する宛先一覧（空ならアラートを作成しない） |
+| `tlsMode` | `'none'` | HTTPS / TLS モード（`'none'` / `'manual'` / `'auto'`） |
+| `customDomain` | `''`（空） | 独自ドメイン名（例: `'app.example.com'`。相手先 DNS の A レコード向け） |
+| `tlsCertificateName` | `'appgw-tls-cert'` | Key Vault 上の証明書名（`'manual'` / `'auto'` 共通） |
+| `acmeEmail` | `''`（空） | Let's Encrypt 登録・期限通知用メールアドレス（`tlsMode = 'auto'` 時必須） |
+| `acmeUseStaging` | `false` | Let's Encrypt ステージング環境（検証用）を使うかどうか |
+| `certRenewCronExpression` | `'0 19 * * 0'` | 証明書更新チェックの Cron（UTC。毎週日曜 JST 04:00） |
 | 各 `...SkuName` など | 本番向け設定 | PostgreSQL・Redis・App Gateway・Container Apps 等のプラン・スペック |
 
 ### ステップ 4：設計図にエラーがないかチェックする（Azure ログイン不要）
@@ -81,7 +87,33 @@ bash scripts/deploy.sh
 ```
 実行すると最初に変更内容の確認プロンプトが出るので、問題なければ承認して進めます。
 
-### ステップ 7：自動生成されたドキュメントを確認する
+### ステップ 7：HTTPS / TLS を有効化する（手動証明書 or Let's Encrypt 自動更新）
+
+相手先 DNS の **A レコード** に AppGW の固定パブリック IP を設定してもらった後、`infra/main.bicepparam` の `tlsMode` で **手動証明書（`'manual'`）** または **Let's Encrypt 自動更新（`'auto'`）** を選べます（Azure DNS 不要）。
+
+#### パターン A：手動で証明書を用意する（`tlsMode = 'manual'`）
+1. 用意した PFX 証明書を Key Vault へ登録：
+   ```bash
+   bash scripts/import-cert.sh /path/to/cert.pfx [pfxパスワード]
+   ```
+2. `infra/main.bicepparam` で `tlsMode = 'manual'`、`customDomain = 'app.example.com'` を設定し、`bash scripts/deploy.sh` を実行。
+3. 将来の更新時は `scripts/import-cert.sh` で新しい PFX を再登録するだけで、AppGW へ無停止で自動反映されます。
+
+#### パターン B：Let's Encrypt で自動取得・自動更新する（`tlsMode = 'auto'`）
+1. 初回のみブートストラップ用の仮証明書を Key Vault へ登録：
+   ```bash
+   bash scripts/import-cert.sh --self-signed app.example.com
+   ```
+2. `infra/main.bicepparam` で `tlsMode = 'auto'`、`customDomain = 'app.example.com'`、`acmeEmail = 'ops@example.com'` を設定し、`bash scripts/deploy.sh` を実行。
+3. 自動更新ジョブを 1 回手動実行して本物の Let's Encrypt 証明書へ差し替え（以降は毎週自動で期限チェック＆更新）：
+   ```bash
+   az containerapp job start -n caj-cert-azsetup-prod -g rg-azsetup-prod
+   ```
+
+> **Laravel 側の設定メモ**  
+> AppGW で HTTPS 終端しているため、Laravel 側で `TrustProxies`（AppGW サブネット `10.0.0.0/24` からの `X-Forwarded-*` ヘッダー信頼）を有効にしておくと `route()` / `asset()` 等が正しく `https://` で生成されます（`APP_URL` は Bicep から自動注入されます）。
+
+### ステップ 8：自動生成されたドキュメントを確認する
 デプロイが終わると、ローカル専用の **`generated/`** フォルダに 2 つの Markdown が自動生成されます（`.gitignore` 済みなので Git には載りません）。
 
 - **`generated/system-overview.md`** — 実際に作られた構成図・リソース一覧・URL・CI/CD 用コマンド
@@ -119,6 +151,7 @@ bash scripts/destroy.sh <prefix> <env>
 | :--- | :--- | :--- | :--- |
 | **Container Apps** | Apache + PHP + Laravel のコンテナを動かす実行基盤（自動スケール対応） | `2.0 vCPU / 4Gi` / 1〜5 台 | `modules/container-apps.bicep` |
 | **Container Apps Job (DB Backup)** | 毎日 `pg_dump` して圧縮し、Managed Identity で Blob（Cold 層）へ直接保存する定期ジョブ | Cron `0 18 * * *` (JST 03:00) / `Cold` 層 | `modules/db-backup-job.bicep` |
+| **Container Apps Job (TLS Cert)** | Let's Encrypt HTTP-01 で証明書を自動取得・更新し Key Vault へ登録（`tlsMode = 'auto'` 時のみ） | Cron `0 19 * * 0` (JST 日曜 04:00) | `modules/tls-cert-job.bicep` |
 | **Azure Container Registry (ACR)** | Docker イメージを保存する専用レジストリ（Push はキー、Pull は自動認証） | `Basic` | `modules/acr.bicep` |
 | **Static Web Apps** | Svelte などの静的サイトを配信（`enableStaticWebApp = false` で作成スキップ） | `Standard` / `eastasia` | `modules/static-web-app.bicep` |
 
@@ -126,7 +159,7 @@ bash scripts/destroy.sh <prefix> <env>
 | リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
 | :--- | :--- | :--- | :--- |
 | **PostgreSQL Flexible Server** | アプリのメインデータベース（初期 DB `appdb`・内部は Private Endpoint・外部は固定 IP 許可） | v16 / `Standard_B2s` / 32GB / バックアップ 7 日 / HA オフ | `modules/postgresql.bicep` |
-| **Azure Cache for Redis** | キャッシュ・セッション・キュー用の高速メモリ DB（TLS 暗号化・完全閉域） | `Basic C0` (250MB) | `modules/redis.bicep` |
+| **Azure Cache for Redis** | キャッシュ・セッション・キュー用の高速メモリ DB（TLS 暗号化・完全閉域） | `Standard C0` (250MB・2 ノード冗長) | `modules/redis.bicep` |
 | **Blob Storage** | アップロード用 `uploads` と DB バックアップ用 `db-backups`（最初から `Cold` 層保存・自動削除なし）を保存 | `Standard_ZRS` / VNet 限定（Service Endpoint） | `modules/storage.bicep` |
 
 ### セキュリティ・管理・監視
@@ -151,7 +184,7 @@ bash scripts/destroy.sh <prefix> <env>
 ├── infra/                       # Azure インフラの設計図（Bicep）
 │   ├── main.bicep               # 全体をまとめるメイン設計図
 │   ├── main.bicepparam          # ★ 普段編集する設定ファイル（名前・プラン・パス等）
-│   └── modules/                 # リソースごとの部品ファイル（14 モジュール）
+│   └── modules/                 # リソースごとの部品ファイル（15 モジュール）
 │       ├── acr.bicep
 │       ├── alerts.bicep
 │       ├── app-gateway.bicep
@@ -165,11 +198,13 @@ bash scripts/destroy.sh <prefix> <env>
 │       ├── private-endpoint.bicep
 │       ├── redis.bicep
 │       ├── static-web-app.bicep
-│       └── storage.bicep
+│       ├── storage.bicep
+│       └── tls-cert-job.bicep
 ├── scripts/                     # よく使う操作をまとめたコマンド集
 │   ├── validate.sh              # 構文チェック＆ビルド
 │   ├── whatif.sh                # デプロイ前の差分確認
 │   ├── deploy.sh                # デプロイ実行（完了後にドキュメント自動生成）
+│   ├── import-cert.sh           # Key Vault への TLS 証明書登録（manual / auto 初期用）
 │   ├── generate-docs.sh         # generated/ 配下のドキュメントを再生成
 │   ├── show-outputs.sh          # 接続情報をターミナルに表示
 │   └── destroy.sh               # Resource Group ごと削除

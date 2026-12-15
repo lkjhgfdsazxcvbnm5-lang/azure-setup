@@ -57,8 +57,8 @@ param postgresStorageSizeGB = 32                    // ディスク容量（GB�
 param postgresBackupRetentionDays = 7               // バックアップ保持日数（7〜35 日）
 param postgresHighAvailabilityMode = 'Disabled'     // 高可用性（'ZoneRedundant' | 'SameZone' | 'Disabled'）
 
-// Azure Cache for Redis（キャッシュのサイズ：Basic C0 = 250MB・1 台構成）
-param redisSkuName = 'Basic'                        // 'Basic' | 'Standard' | 'Premium'
+// Azure Cache for Redis（キャッシュのサイズ：Standard C0 = 250MB・2 ノード冗長・SLA 99.9%）
+param redisSkuName = 'Standard'                     // 'Basic' | 'Standard' | 'Premium'
 param redisSkuFamily = 'C'                          // Basic/Standard は 'C'、Premium は 'P'
 param redisSkuCapacity = 0                          // 容量レベル（C は 0〜6、P は 1〜5）
 
@@ -73,6 +73,21 @@ param containerAppMaxReplicas = 5                   // 最大台数（アクセ�
 param appGatewaySkuName = 'WAF_v2'                  // 'WAF_v2'（攻撃防御あり）| 'Standard_v2'（WAF なし）
 param appGatewayMinCapacity = 1                     // 最小キャパシティ（0〜10）
 param appGatewayMaxCapacity = 5                     // 最大キャパシティ（2〜125）
+
+// -----------------------------------------------------------------------------
+// 3-2. HTTPS / TLS 設定（手動証明書 / Let's Encrypt 自動更新を切替）
+// -----------------------------------------------------------------------------
+//   'none'   : HTTP (80) のみ（初回デプロイで AppGW の固定 IP を確定させ、相手先 DNS へ A レコード登録を依頼するまで）
+//   'manual' : Key Vault に手動登録した PFX 証明書で HTTPS (443) 終端＋HTTP→HTTPS 自動リダイレクト
+//              ※ 有効化前に `bash scripts/import-cert.sh /path/to/cert.pfx` で Key Vault へ証明書を登録
+//   'auto'   : Let's Encrypt (HTTP-01 認証) で自動取得・自動更新（A レコードのみで完結、Azure DNS 不要）
+//              ※ 初回のみ `bash scripts/import-cert.sh --self-signed <ドメイン>` 後に deploy.sh → 自動更新ジョブを 1 回実行
+param tlsMode = 'none'
+param customDomain = ''                             // 例: 'app.example.com'（相手先 DNS の A レコードで AppGW 固定 IP を向けるドメイン）
+param tlsCertificateName = 'appgw-tls-cert'         // Key Vault 上の証明書名（manual / auto 共通）
+param acmeEmail = ''                                // Let's Encrypt 登録・期限通知用メールアドレス（tlsMode = 'auto' 時に必須）
+param acmeUseStaging = false                        // true で Let's Encrypt ステージング環境（検証用・レート制限緩和）
+param certRenewCronExpression = '0 19 * * 0'        // 証明書更新チェックの Cron（UTC。'0 19 * * 0' = 毎週日曜 日本時間 04:00）
 
 // -----------------------------------------------------------------------------
 // 4. データベースのログイン情報・外部アクセス許可 IP

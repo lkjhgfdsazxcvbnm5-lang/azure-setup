@@ -67,6 +67,8 @@ NAME_PREFIX="${1:-$(parse_param_string namePrefix azsetup)}"
 ENV_NAME="${2:-$(parse_param_string environmentName prod)}"
 LOCATION="$(parse_param_string location japaneast)"
 ENABLE_SWA_PARAM="$(parse_param_bool enableStaticWebApp true)"
+TLS_MODE_PARAM="$(parse_param_string tlsMode none)"
+CUSTOM_DOMAIN_PARAM="$(parse_param_string customDomain '')"
 RG_NAME="rg-${NAME_PREFIX}-${ENV_NAME}"
 GENERATED_AT="$(date '+%Y-%m-%d %H:%M:%S %Z')"
 
@@ -88,8 +90,8 @@ SUBSCRIPTION_NAME="$(az account show --query 'name' -o tsv 2>/dev/null || true)"
 TENANT_ID="$(az account show --query 'tenantId' -o tsv 2>/dev/null || true)"
 
 # --- Core resources ---
-ID_NAME="$(az identity list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
-ID_CLIENT_ID="$(az identity list -g "$RG_NAME" --query '[0].clientId' -o tsv 2>/dev/null || true)"
+ID_NAME="$(az identity show -n "id-${NAME_PREFIX}-${ENV_NAME}" -g "$RG_NAME" --query 'name' -o tsv 2>/dev/null || az identity list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
+ID_CLIENT_ID="$(az identity show -n "id-${NAME_PREFIX}-${ENV_NAME}" -g "$RG_NAME" --query 'clientId' -o tsv 2>/dev/null || az identity list -g "$RG_NAME" --query '[0].clientId' -o tsv 2>/dev/null || true)"
 
 LOG_NAME="$(az monitor log-analytics workspace list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 LOG_RETENTION="$(az monitor log-analytics workspace list -g "$RG_NAME" --query '[0].retentionInDays' -o tsv 2>/dev/null || true)"
@@ -108,8 +110,10 @@ ACA_CPU="$(az containerapp list -g "$RG_NAME" --query '[0].properties.template.c
 ACA_MEM="$(az containerapp list -g "$RG_NAME" --query '[0].properties.template.containers[0].resources.memory' -o tsv 2>/dev/null || true)"
 ACA_MIN="$(az containerapp list -g "$RG_NAME" --query '[0].properties.template.scale.minReplicas' -o tsv 2>/dev/null || true)"
 ACA_MAX="$(az containerapp list -g "$RG_NAME" --query '[0].properties.template.scale.maxReplicas' -o tsv 2>/dev/null || true)"
-DB_BACKUP_JOB="$(az containerapp job list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
-DB_BACKUP_CRON="$(az containerapp job list -g "$RG_NAME" --query '[0].properties.configuration.scheduleTriggerConfig.cronExpression' -o tsv 2>/dev/null || true)"
+DB_BACKUP_JOB="$(az containerapp job list -g "$RG_NAME" --query "[?starts_with(name, 'caj-dbbackup-')].name | [0]" -o tsv 2>/dev/null || true)"
+DB_BACKUP_CRON="$(az containerapp job list -g "$RG_NAME" --query "[?starts_with(name, 'caj-dbbackup-')].properties.configuration.scheduleTriggerConfig.cronExpression | [0]" -o tsv 2>/dev/null || true)"
+TLS_CERT_JOB="$(az containerapp job list -g "$RG_NAME" --query "[?starts_with(name, 'caj-cert-')].name | [0]" -o tsv 2>/dev/null || true)"
+TLS_CERT_CRON="$(az containerapp job list -g "$RG_NAME" --query "[?starts_with(name, 'caj-cert-')].properties.configuration.scheduleTriggerConfig.cronExpression | [0]" -o tsv 2>/dev/null || true)"
 
 SWA_NAME="$(az staticwebapp list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 SWA_HOST="$(az staticwebapp list -g "$RG_NAME" --query '[0].defaultHostname' -o tsv 2>/dev/null || true)"
@@ -149,8 +153,8 @@ if [[ -n "$REDIS_NAME" ]]; then
   REDIS_KEY="$(az redis list-keys -n "$REDIS_NAME" -g "$RG_NAME" --query 'primaryKey' -o tsv 2>/dev/null || true)"
 fi
 
-ST_NAME="$(az storage account list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
-ST_SKU="$(az storage account list -g "$RG_NAME" --query '[0].sku.name' -o tsv 2>/dev/null || true)"
+ST_NAME="$(az storage account list -g "$RG_NAME" --query "[? !starts_with(name, 'stacme')].name | [0]" -o tsv 2>/dev/null || true)"
+ST_SKU="$(az storage account list -g "$RG_NAME" --query "[? !starts_with(name, 'stacme')].sku.name | [0]" -o tsv 2>/dev/null || true)"
 ST_KEY=""
 ST_CONN=""
 ST_BLOB_URL=""
@@ -179,6 +183,12 @@ mkdir -p "$OUT_DIR"
 OVERVIEW_FILE="${OUT_DIR}/system-overview.md"
 CREDS_FILE="${OUT_DIR}/cicd-credentials.md"
 
+if [[ "$TLS_MODE_PARAM" != "none" && -n "$CUSTOM_DOMAIN_PARAM" ]]; then
+  PUBLIC_ENDPOINT="https://${CUSTOM_DOMAIN_PARAM} (IP: ${AGW_IP:-<pending>})"
+else
+  PUBLIC_ENDPOINT="http://${AGW_IP:-<pending>}"
+fi
+
 # =============================================================================
 # 1. generated/system-overview.md（システム構成・非機密）
 # =============================================================================
@@ -190,8 +200,9 @@ CREDS_FILE="${OUT_DIR}/cicd-credentials.md"
 - **Resource Group**: \`${RG_NAME}\`
 - **リージョン**: \`${LOCATION}\`
 - **環境**: \`${ENV_NAME}\`
+- **TLS モード**: \`${TLS_MODE_PARAM}\`（独自ドメイン: \`${CUSTOM_DOMAIN_PARAM:-<未設定>}\`）
 - **Static Web Apps**: \`${SWA_ENABLED}\`（パラメータ設定: \`${ENABLE_SWA_PARAM}\`）
-- **公開エンドポイント**: http://${AGW_IP:-<pending>}
+- **公開エンドポイント**: ${PUBLIC_ENDPOINT}
 
 > このファイルは \`scripts/generate-docs.sh\` により自動生成されたローカル確認用ドキュメントです（\`.gitignore\` 対象）。
 
@@ -230,11 +241,11 @@ EOF
   if [[ "$SWA_ENABLED" == "true" ]]; then
     cat <<EOF
 | \`/*\`（デフォルト） | Static Web Apps (Svelte) | \`https://${SWA_HOST:-<pending>}\`（Private Endpoint 経由） |
-| \`${CONTAINER_PATHS_CSV}\` | Container Apps (Laravel) | \`http://${ACA_FQDN:-<pending>}\`（VNet 内部） |
+| \`${CONTAINER_PATHS_CSV}\` | Container Apps (Laravel) | \`https://${ACA_FQDN:-<pending>}\`（VNet 内部 E2E TLS） |
 EOF
   else
     cat <<EOF
-| \`/*\`（全リクエスト） | Container Apps (Laravel) | \`http://${ACA_FQDN:-<pending>}\`（VNet 内部・Basic ルーティング） |
+| \`/*\`（全リクエスト） | Container Apps (Laravel) | \`https://${ACA_FQDN:-<pending>}\`（VNet 内部 E2E TLS・Basic ルーティング） |
 EOF
   fi
 
@@ -244,7 +255,7 @@ EOF
 
 | カテゴリ | リソース名 | SKU / スペック | エンドポイント / 備考 |
 | :--- | :--- | :--- | :--- |
-| Application Gateway | \`${AGW_NAME:-<none>}\` | \`${AGW_SKU:-<none>}\` | \`http://${AGW_IP:-<pending>}\` |
+| Application Gateway | \`${AGW_NAME:-<none>}\` | \`${AGW_SKU:-<none>}\` | \`${PUBLIC_ENDPOINT}\` |
 | Container Apps | \`${ACA_NAME:-<none>}\` | \`${ACA_CPU:-?} vCPU / ${ACA_MEM:-?} / ${ACA_MIN:-?}-${ACA_MAX:-?} replicas\` | \`${ACA_FQDN:-<pending>}\`（内部限定） |
 EOF
   if [[ "$SWA_ENABLED" == "true" ]]; then
@@ -258,6 +269,7 @@ EOF
 | Redis | \`${REDIS_NAME:-<none>}\` | \`${REDIS_SKU:-<none>}\` | \`${REDIS_HOST:-<pending>}:${REDIS_PORT}\`（TLS） |
 | Blob Storage | \`${ST_NAME:-<none>}\` | \`${ST_SKU:-<none>}\` | \`${ST_BLOB_URL:-<pending>}\`（コンテナ: \`uploads\`, \`db-backups\`） |
 | DB Backup Job | \`${DB_BACKUP_JOB:-<disabled>}\` | Cron \`${DB_BACKUP_CRON:-none}\` | \`az containerapp job start -n ${DB_BACKUP_JOB:-<job>} -g ${RG_NAME}\` |
+| TLS Cert Job | \`${TLS_CERT_JOB:-<disabled>}\` | Cron \`${TLS_CERT_CRON:-none}\` | \`az containerapp job start -n ${TLS_CERT_JOB:-<job>} -g ${RG_NAME}\` |
 | Key Vault | \`${KV_NAME:-<none>}\` | \`Standard (RBAC)\` | \`${KV_URI:-<pending>}\` |
 | Managed Identity | \`${ID_NAME:-<none>}\` | User-Assigned | Client ID: \`${ID_CLIENT_ID:-<none>}\` |
 | Log Analytics | \`${LOG_NAME:-<none>}\` | \`PerGB2018 / ${LOG_RETENTION:-?}日\` | アプリ＆AppGW ログ集約 |
@@ -354,6 +366,7 @@ az containerapp update -n ${ACA_NAME:-<none>} -g ${RG_NAME} --image ${ACR_SERVER
 
 \`\`\`dotenv
 APP_ENV=${ENV_NAME}
+APP_URL=${CUSTOM_DOMAIN_PARAM:+https://${CUSTOM_DOMAIN_PARAM}}
 LOG_CHANNEL=stderr
 
 DB_CONNECTION=pgsql
@@ -362,6 +375,7 @@ DB_PORT=5432
 DB_DATABASE=appdb
 DB_USERNAME=pgadmin
 DB_PASSWORD=<POSTGRES_ADMIN_PASSWORD>
+DB_SSLMODE=require
 
 REDIS_HOST=${REDIS_HOST:-<pending>}
 REDIS_PORT=${REDIS_PORT}

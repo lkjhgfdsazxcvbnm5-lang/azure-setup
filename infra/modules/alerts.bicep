@@ -36,6 +36,9 @@ param containerAppId string
 @description('監視対象となる DB バックアップ用 Container Apps Job のリソース ID（無効時は空文字）。')
 param dbBackupJobId string = ''
 
+@description('監視対象となる TLS 証明書自動更新用 Container Apps Job のリソース ID（無効時は空文字）。')
+param certRenewJobId string = ''
+
 @description('監視対象となる PostgreSQL フレキシブルサーバーのリソース ID。')
 param postgresServerId string
 
@@ -293,6 +296,53 @@ resource dbBackupJobFailedAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = i
       allOf: [
         {
           name: 'JobFailedCriterion'
+          criterionType: 'StaticThresholdCriterion'
+          metricName: 'Executions'
+          metricNamespace: 'Microsoft.App/jobs'
+          timeAggregation: 'Total'
+          operator: 'GreaterThanOrEqual'
+          threshold: 1
+          dimensions: [
+            {
+              name: 'state'
+              operator: 'Include'
+              values: [
+                'Failed'
+              ]
+            }
+          ]
+        }
+      ]
+    }
+    actions: [
+      {
+        actionGroupId: actionGroup.id
+      }
+    ]
+  }
+}
+
+// 2-3. TLS 証明書自動更新 Job 失敗アラート（tlsMode = 'auto' 時のみ作成）
+#disable-next-line use-recent-api-versions
+resource certRenewJobFailedAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = if (!empty(certRenewJobId)) {
+  name: 'alert-job-certrenew-fail-${namePrefix}-${environmentName}'
+  location: 'global'
+  tags: tags
+  properties: {
+    description: 'Let\'s Encrypt 証明書自動更新用 Container Apps Job の実行が失敗しました。'
+    severity: 1
+    enabled: true
+    scopes: [
+      certRenewJobId
+    ]
+    evaluationFrequency: 'PT5M'
+    windowSize: 'PT15M'
+    autoMitigate: false
+    criteria: {
+      'odata.type': 'Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria'
+      allOf: [
+        {
+          name: 'CertJobFailedCriterion'
           criterionType: 'StaticThresholdCriterion'
           metricName: 'Executions'
           metricNamespace: 'Microsoft.App/jobs'

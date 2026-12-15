@@ -27,8 +27,11 @@ param environmentName string
 @description('マネージド ID に付与するタグ。')
 param tags object
 
+@description('Application Gateway 用の独立したマネージド ID（Key Vault 証明書読み取り専用）を作成するかどうか。')
+param enableAppGatewayIdentity bool = false
+
 // -----------------------------------------------------------------------------
-// User-Assigned Managed Identity 本体
+// 1. Container Apps / Jobs 用 User-Assigned Managed Identity
 // リソース名: id-<prefix>-<env>
 // -----------------------------------------------------------------------------
 resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' = {
@@ -38,12 +41,26 @@ resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-
 }
 
 // -----------------------------------------------------------------------------
-// 他のモジュールへ渡す 3 種類の ID
-// - id          : Container Apps にこの身分証を割り当てるときに使用
+// 2. Application Gateway 用 User-Assigned Managed Identity（TLS 有効時のみ作成）
+//    最小権限の原則に従い、Key Vault Secrets User（証明書読み取り）のみを付与する
+// リソース名: id-agw-<prefix>-<env>
+// -----------------------------------------------------------------------------
+resource appGatewayIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' = if (enableAppGatewayIdentity) {
+  name: 'id-agw-${namePrefix}-${environmentName}'
+  location: location
+  tags: tags
+}
+
+// -----------------------------------------------------------------------------
+// 他のモジュールへ渡す ID
+// - id          : Container Apps / Jobs にこの身分証を割り当てるときに使用
 // - principalId : Key Vault / ACR / Blob Storage へのアクセス権限を付けるときに使用
 // - clientId    : アプリ内の環境変数 AZURE_CLIENT_ID に渡す ID
+// - appGateway* : Application Gateway の Key Vault 証明書連携用（無効時は空文字）
 // -----------------------------------------------------------------------------
 output id string = managedIdentity.id
 output name string = managedIdentity.name
 output principalId string = managedIdentity.properties.principalId
 output clientId string = managedIdentity.properties.clientId
+output appGatewayIdentityId string = enableAppGatewayIdentity ? appGatewayIdentity.id : ''
+output appGatewayIdentityPrincipalId string = enableAppGatewayIdentity ? appGatewayIdentity!.properties.principalId : ''

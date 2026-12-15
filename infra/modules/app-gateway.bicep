@@ -5,15 +5,19 @@
 //   外部からのアクセスを唯一受け付ける窓口（Application Gateway）と、
 //   SQLi・XSS などの攻撃をブロックする WAF（Web Application Firewall）を作成します。
 //
-// 【ルーティングのしくみ（enableStaticWebApp で自動切替）】
-//   ・enableStaticWebApp = true :
-//       /*（デフォルト）       → Static Web Apps（Svelte）
-//       containerAppPaths 該当 → Container Apps（Laravel）
-//   ・enableStaticWebApp = false :
-//       /*（すべてのアクセス） → Container Apps（Laravel）へ直接転送
+// 【TLS / HTTPS モード（tlsMode で切替）】
+//   ・none   : HTTP:80 のみ（初回デプロイで固定 IP を確定させ、A レコード設定を依頼するまで）
+//   ・manual : HTTPS:443（Key Vault 手動登録証明書）＋ HTTP:80 → HTTPS:443 301 リダイレクト
+//   ・auto   : HTTPS:443（Let's Encrypt 自動更新）＋ HTTP:80 は /.well-known/acme-challenge/* のみ
+//              ACME ストレージへ転送し、それ以外は HTTPS:443 へ 301 リダイレクト
+//
+// 【バックエンド通信】
+//   ・Static Web Apps（Svelte） : HTTPS:443（Private Endpoint）
+//   ・Container Apps（Laravel） : HTTPS:443（VNet 内部 E2E TLS）
 //
 // 【参考リンク（Microsoft 公式ドキュメント）】
 //   @see https://learn.microsoft.com/ja-jp/azure/application-gateway/overview
+//   @see https://learn.microsoft.com/ja-jp/azure/application-gateway/key-vault-certs
 //   @see https://learn.microsoft.com/ja-jp/azure/application-gateway/url-route-overview
 //   @see https://learn.microsoft.com/ja-jp/azure/web-application-firewall/ag/policy-overview
 // =============================================================================
@@ -50,6 +54,23 @@ param containerAppPaths array = [
   '/app/*'
 ]
 
+@description('HTTPS / TLS モード（none: HTTPのみ / manual: 手動証明書 / auto: Let\'s Encrypt 自動更新）。')
+@allowed([
+  'none'
+  'manual'
+  'auto'
+])
+param tlsMode string = 'none'
+
+@description('Key Vault 証明書参照用の Application Gateway マネージド ID のリソース ID（tlsMode != none 時に必須）。')
+param appGatewayIdentityId string = ''
+
+@description('Key Vault 上の TLS 証明書を参照するバージョンレス URI（tlsMode != none 時に必須）。')
+param tlsCertKeyVaultUri string = ''
+
+@description('ACME HTTP-01 チャレンジ用ストレージの Blob ホスト名（tlsMode == auto 時に必須）。')
+param acmeStorageBlobHost string = ''
+
 @description('Application Gateway の SKU 名（WAF ありは WAF_v2、WAF なしは Standard_v2）。')
 @allowed([
   'Standard_v2'
@@ -72,10 +93,13 @@ param logAnalyticsWorkspaceId string
 
 var appGwName = 'agw-${namePrefix}-${environmentName}'
 var isWafEnabled = skuName == 'WAF_v2'
+var isTlsEnabled = tlsMode != 'none'
+var isAutoTls = tlsMode == 'auto'
 
 // -----------------------------------------------------------------------------
 // 1. パブリック IP アドレス（静的・Standard・ゾーン冗長）
 //    ※ Application Gateway v2 は Standard SKU の静的パブリック IP が仕様上必須
+//    ※ 相手先 DNS の A レコードへ登録する固定 IPv4 アドレス
 // -----------------------------------------------------------------------------
 resource publicIp 'Microsoft.Network/publicIPAddresses@2026-03-01' = {
   name: 'pip-${appGwName}'
@@ -96,7 +120,6 @@ resource publicIp 'Microsoft.Network/publicIPAddresses@2026-03-01' = {
 
 // -----------------------------------------------------------------------------
 // 2. WAF ポリシー（Web Application Firewall）
-//    @see https://learn.microsoft.com/ja-jp/azure/web-application-firewall/ag/policy-overview
 //    OWASP Core Rule Set 3.2 を有効化し、攻撃通信を Prevention モードで自動遮断する
 // -----------------------------------------------------------------------------
 resource wafPolicy 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPolicies@2026-03-01' = if (isWafEnabled) {
@@ -125,10 +148,7 @@ resource wafPolicy 'Microsoft.Network/ApplicationGatewayWebApplicationFirewallPo
 }
 
 // -----------------------------------------------------------------------------
-// 3. Application Gateway 本体（パスベースルーティング構成）
-//    [パブリック IP:80] → [リスナー] → [URL パスマップ]
-//      ├─ デフォルト (/*)         → Static Web Apps (Svelte / HTTPS:443 / Private Endpoint)
-//      └─ containerAppPaths 該当  → Container Apps (Laravel / HTTP:80 / VNet 内部)
+// 3. Application Gateway 本体
 // -----------------------------------------------------------------------------
 resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
   name: appGwName
@@ -139,6 +159,15 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
     '2'
     '3'
   ]
+  // TLS 有効時のみ Key Vault 証明書参照用の User-Assigned Managed Identity を割り当て
+  identity: isTlsEnabled
+    ? {
+        type: 'UserAssigned'
+        userAssignedIdentities: {
+          '${appGatewayIdentityId}': {}
+        }
+      }
+    : null
   properties: {
     sku: {
       name: skuName
@@ -150,9 +179,11 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
       maxCapacity: maxCapacity
     }
     // WAF_v2 選択時のみ WAF ポリシーをゲートウェイ全体へグローバル適用
-    firewallPolicy: isWafEnabled ? {
-      id: wafPolicy.id
-    } : null
+    firewallPolicy: isWafEnabled
+      ? {
+          id: wafPolicy.id
+        }
+      : null
     // Application Gateway を配置する専用サブネット（snet-appgw）
     gatewayIPConfigurations: [
       {
@@ -176,166 +207,344 @@ resource appGateway 'Microsoft.Network/applicationGateways@2026-03-01' = {
         }
       }
     ]
-    // 待ち受けポート（独自ドメイン＋SSL 証明書を用意したら 443 を追加して HTTPS 終端を有効化）
-    frontendPorts: [
-      {
-        name: 'port_80'
-        properties: {
-          port: 80
-        }
-      }
-    ]
-    // 転送先バックエンドプール
-    // enableStaticWebApp = true : SWA + Container Apps の 2 系統
-    // enableStaticWebApp = false: Container Apps の 1 系統のみ
-    backendAddressPools: enableStaticWebApp ? [
-      {
-        name: 'swaBackendPool'
-        properties: {
-          backendAddresses: [
-            {
-              fqdn: staticWebAppFqdn
-            }
-          ]
-        }
-      }
-      {
-        name: 'acaBackendPool'
-        properties: {
-          backendAddresses: [
-            {
-              fqdn: backendFqdn
-            }
-          ]
-        }
-      }
-    ] : [
-      {
-        name: 'acaBackendPool'
-        properties: {
-          backendAddresses: [
-            {
-              fqdn: backendFqdn
-            }
-          ]
-        }
-      }
-    ]
-    // バックエンドごとの通信プロトコル・タイムアウト・Host ヘッダー設定
-    backendHttpSettingsCollection: enableStaticWebApp ? [
-      {
-        // Static Web Apps（Svelte）向け：HTTPS:443 が必須
-        name: 'swaHttpsSettings'
-        properties: {
-          port: 443
-          protocol: 'Https'
-          cookieBasedAffinity: 'Disabled'
-          // Static Web Apps は正しい Host ヘッダー / SNI がないと 404/403 になるため true 必須
-          pickHostNameFromBackendAddress: true
-          requestTimeout: 30
-        }
-      }
-      {
-        // Container Apps（Laravel）向け：VNet 内部 HTTP:80
-        name: 'acaHttpSettings'
-        properties: {
-          port: 80
-          protocol: 'Http'
-          cookieBasedAffinity: 'Disabled'
-          // Container Apps は Host ヘッダーで内部ルーティングするため true 必須
-          pickHostNameFromBackendAddress: true
-          requestTimeout: 30
-        }
-      }
-    ] : [
-      {
-        // Container Apps（Laravel）向け：VNet 内部 HTTP:80
-        name: 'acaHttpSettings'
-        properties: {
-          port: 80
-          protocol: 'Http'
-          cookieBasedAffinity: 'Disabled'
-          pickHostNameFromBackendAddress: true
-          requestTimeout: 30
-        }
-      }
-    ]
-    // 外部リクエストの受付口（フロントエンド IP × ポートの組み合わせ）
-    httpListeners: [
-      {
-        name: 'httpListener'
-        properties: {
-          frontendIPConfiguration: {
-            id: resourceId('Microsoft.Network/applicationGateways/frontendIPConfigurations', appGwName, 'appGwPublicFrontendIp')
+    // 待ち受けポート（TLS 有効時は 80 + 443、無効時は 80 のみ）
+    frontendPorts: concat(
+      [
+        {
+          name: 'port_80'
+          properties: {
+            port: 80
           }
-          frontendPort: {
-            id: resourceId('Microsoft.Network/applicationGateways/frontendPorts', appGwName, 'port_80')
-          }
-          protocol: 'Http'
         }
-      }
-    ]
-    // URL パスに応じた振り分けマップ（enableStaticWebApp = true 時のみ構築）
-    // @see https://learn.microsoft.com/ja-jp/azure/application-gateway/url-route-overview
-    urlPathMaps: enableStaticWebApp ? [
-      {
-        name: 'appUrlPathMap'
-        properties: {
-          // どの pathRules にも一致しないリクエスト（/*）は Static Web Apps（Svelte）へ転送
-          defaultBackendAddressPool: {
-            id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'swaBackendPool')
-          }
-          defaultBackendHttpSettings: {
-            id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'swaHttpsSettings')
-          }
-          pathRules: [
+      ],
+      isTlsEnabled
+        ? [
             {
-              // containerAppPaths（/api/*, /app/* 等）に一致するリクエストは Container Apps（Laravel）へ転送
-              name: 'containerAppRule'
+              name: 'port_443'
               properties: {
-                paths: containerAppPaths
-                backendAddressPool: {
-                  id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'acaBackendPool')
+                port: 443
+              }
+            }
+          ]
+        : []
+    )
+    // TLS 証明書 & SSL ポリシー（TLS 1.2 以上固定・TLS 有効時のみ設定）
+    ...(isTlsEnabled
+      ? {
+          sslCertificates: [
+            {
+              name: 'appGwTlsCert'
+              properties: {
+                // バージョンレス URI を指定することで、Key Vault 更新時に無停止で自動反映される
+                keyVaultSecretId: tlsCertKeyVaultUri
+              }
+            }
+          ]
+          sslPolicy: {
+            policyType: 'Predefined'
+            policyName: 'AppGwSslPolicy20220101'
+          }
+        }
+      : {})
+    // 転送先バックエンドプール
+    backendAddressPools: concat(
+      enableStaticWebApp
+        ? [
+            {
+              name: 'swaBackendPool'
+              properties: {
+                backendAddresses: [
+                  {
+                    fqdn: staticWebAppFqdn
+                  }
+                ]
+              }
+            }
+          ]
+        : [],
+      [
+        {
+          name: 'acaBackendPool'
+          properties: {
+            backendAddresses: [
+              {
+                fqdn: backendFqdn
+              }
+            ]
+          }
+        }
+      ],
+      isAutoTls
+        ? [
+            {
+              name: 'acmeBackendPool'
+              properties: {
+                backendAddresses: [
+                  {
+                    fqdn: acmeStorageBlobHost
+                  }
+                ]
+              }
+            }
+          ]
+        : []
+    )
+    // バックエンドごとの通信プロトコル・タイムアウト・Host ヘッダー設定
+    // ※ SWA・Container Apps・ACME ストレージすべて HTTPS:443 でエンドツーエンド暗号化
+    backendHttpSettingsCollection: concat(
+      enableStaticWebApp
+        ? [
+            {
+              // Static Web Apps（Svelte）向け：HTTPS:443 が必須
+              name: 'swaHttpsSettings'
+              properties: {
+                port: 443
+                protocol: 'Https'
+                cookieBasedAffinity: 'Disabled'
+                // Static Web Apps は正しい Host ヘッダー / SNI がないと 404/403 になるため true 必須
+                pickHostNameFromBackendAddress: true
+                requestTimeout: 30
+              }
+            }
+          ]
+        : [],
+      [
+        {
+          // Container Apps（Laravel）向け：VNet 内部でも HTTPS:443 で E2E 暗号化
+          name: 'acaHttpsSettings'
+          properties: {
+            port: 443
+            protocol: 'Https'
+            cookieBasedAffinity: 'Disabled'
+            // Container Apps は Host ヘッダー / SNI で内部ルーティングするため true 必須
+            pickHostNameFromBackendAddress: true
+            requestTimeout: 30
+          }
+        }
+      ],
+      isAutoTls
+        ? [
+            {
+              // Let's Encrypt HTTP-01 チャレンジ用：/.well-known/acme-challenge/<token> を /acme-challenge/<token> へ転送
+              name: 'acmeHttpsSettings'
+              properties: {
+                port: 443
+                protocol: 'Https'
+                cookieBasedAffinity: 'Disabled'
+                pickHostNameFromBackendAddress: true
+                path: '/acme-challenge/'
+                requestTimeout: 30
+              }
+            }
+          ]
+        : []
+    )
+    // 外部リクエストの受付口（フロントエンド IP × ポートの組み合わせ）
+    httpListeners: concat(
+      [
+        {
+          name: 'httpListener'
+          properties: {
+            frontendIPConfiguration: {
+              id: resourceId('Microsoft.Network/applicationGateways/frontendIPConfigurations', appGwName, 'appGwPublicFrontendIp')
+            }
+            frontendPort: {
+              id: resourceId('Microsoft.Network/applicationGateways/frontendPorts', appGwName, 'port_80')
+            }
+            protocol: 'Http'
+          }
+        }
+      ],
+      isTlsEnabled
+        ? [
+            {
+              name: 'httpsListener'
+              properties: {
+                frontendIPConfiguration: {
+                  id: resourceId('Microsoft.Network/applicationGateways/frontendIPConfigurations', appGwName, 'appGwPublicFrontendIp')
                 }
-                backendHttpSettings: {
-                  id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'acaHttpSettings')
+                frontendPort: {
+                  id: resourceId('Microsoft.Network/applicationGateways/frontendPorts', appGwName, 'port_443')
+                }
+                protocol: 'Https'
+                sslCertificate: {
+                  id: resourceId('Microsoft.Network/applicationGateways/sslCertificates', appGwName, 'appGwTlsCert')
+                }
+              }
+            }
+          ]
+        : []
+    )
+    // HTTP (80) → HTTPS (443) の 301 リダイレクト設定（TLS 有効時のみ）
+    ...(isTlsEnabled
+      ? {
+          redirectConfigurations: [
+            {
+              name: 'httpToHttpsRedirect'
+              properties: {
+                redirectType: 'Permanent'
+                includePath: true
+                includeQueryString: true
+                targetListener: {
+                  id: resourceId('Microsoft.Network/applicationGateways/httpListeners', appGwName, 'httpsListener')
                 }
               }
             }
           ]
         }
-      }
-    ] : []
+      : {})
+    // URL パスに応じた振り分けマップ
+    urlPathMaps: concat(
+      enableStaticWebApp
+        ? [
+            {
+              name: 'appUrlPathMap'
+              properties: {
+                // どの pathRules にも一致しないリクエスト（/*）は Static Web Apps（Svelte）へ転送
+                defaultBackendAddressPool: {
+                  id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'swaBackendPool')
+                }
+                defaultBackendHttpSettings: {
+                  id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'swaHttpsSettings')
+                }
+                pathRules: [
+                  {
+                    // containerAppPaths（/api/*, /app/* 等）に一致するリクエストは Container Apps（Laravel）へ転送
+                    name: 'containerAppRule'
+                    properties: {
+                      paths: containerAppPaths
+                      backendAddressPool: {
+                        id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'acaBackendPool')
+                      }
+                      backendHttpSettings: {
+                        id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'acaHttpsSettings')
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        : [],
+      isAutoTls
+        ? [
+            {
+              // tlsMode = 'auto' 時の HTTP(80) 専用マップ：
+              //   /.well-known/acme-challenge/* → ACME ストレージへ転送（Let's Encrypt HTTP-01 検証用）
+              //   それ以外（/*）                 → HTTPS(443) へ 301 リダイレクト
+              name: 'httpAcmeUrlPathMap'
+              properties: {
+                defaultRedirectConfiguration: {
+                  id: resourceId('Microsoft.Network/applicationGateways/redirectConfigurations', appGwName, 'httpToHttpsRedirect')
+                }
+                pathRules: [
+                  {
+                    name: 'acmeChallengeRule'
+                    properties: {
+                      paths: [
+                        '/.well-known/acme-challenge/*'
+                      ]
+                      backendAddressPool: {
+                        id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'acmeBackendPool')
+                      }
+                      backendHttpSettings: {
+                        id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'acmeHttpsSettings')
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        : []
+    )
     // リスナーで受けた通信の振り分けルール
-    // enableStaticWebApp = true : PathBasedRouting（/* → SWA, containerAppPaths → ACA）
-    // enableStaticWebApp = false: Basic（全アクセス → ACA）
-    requestRoutingRules: [
-      {
-        name: 'httpRoutingRule'
-        properties: enableStaticWebApp ? {
-          ruleType: 'PathBasedRouting'
-          priority: 100
-          httpListener: {
-            id: resourceId('Microsoft.Network/applicationGateways/httpListeners', appGwName, 'httpListener')
+    requestRoutingRules: isTlsEnabled
+      ? [
+          {
+            // HTTPS (443) リスナー：本番トラフィックを SWA / Container Apps へ振り分け
+            name: 'httpsRoutingRule'
+            properties: enableStaticWebApp
+              ? {
+                  ruleType: 'PathBasedRouting'
+                  priority: 100
+                  httpListener: {
+                    id: resourceId('Microsoft.Network/applicationGateways/httpListeners', appGwName, 'httpsListener')
+                  }
+                  urlPathMap: {
+                    id: resourceId('Microsoft.Network/applicationGateways/urlPathMaps', appGwName, 'appUrlPathMap')
+                  }
+                }
+              : {
+                  ruleType: 'Basic'
+                  priority: 100
+                  httpListener: {
+                    id: resourceId('Microsoft.Network/applicationGateways/httpListeners', appGwName, 'httpsListener')
+                  }
+                  backendAddressPool: {
+                    id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'acaBackendPool')
+                  }
+                  backendHttpSettings: {
+                    id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'acaHttpsSettings')
+                  }
+                }
           }
-          urlPathMap: {
-            id: resourceId('Microsoft.Network/applicationGateways/urlPathMaps', appGwName, 'appUrlPathMap')
+          {
+            // HTTP (80) リスナー：auto 時は ACME チャレンジのみ通して他は HTTPS へリダイレクト、manual 時は全件リダイレクト
+            name: 'httpRoutingRule'
+            properties: isAutoTls
+              ? {
+                  ruleType: 'PathBasedRouting'
+                  priority: 200
+                  httpListener: {
+                    id: resourceId('Microsoft.Network/applicationGateways/httpListeners', appGwName, 'httpListener')
+                  }
+                  urlPathMap: {
+                    id: resourceId('Microsoft.Network/applicationGateways/urlPathMaps', appGwName, 'httpAcmeUrlPathMap')
+                  }
+                }
+              : {
+                  ruleType: 'Basic'
+                  priority: 200
+                  httpListener: {
+                    id: resourceId('Microsoft.Network/applicationGateways/httpListeners', appGwName, 'httpListener')
+                  }
+                  redirectConfiguration: {
+                    id: resourceId('Microsoft.Network/applicationGateways/redirectConfigurations', appGwName, 'httpToHttpsRedirect')
+                  }
+                }
           }
-        } : {
-          ruleType: 'Basic'
-          priority: 100
-          httpListener: {
-            id: resourceId('Microsoft.Network/applicationGateways/httpListeners', appGwName, 'httpListener')
+        ]
+      : [
+          {
+            // tlsMode = 'none' 時：HTTP (80) のみでアプリへ転送（初回 IP 確定・検証用）
+            name: 'httpRoutingRule'
+            properties: enableStaticWebApp
+              ? {
+                  ruleType: 'PathBasedRouting'
+                  priority: 100
+                  httpListener: {
+                    id: resourceId('Microsoft.Network/applicationGateways/httpListeners', appGwName, 'httpListener')
+                  }
+                  urlPathMap: {
+                    id: resourceId('Microsoft.Network/applicationGateways/urlPathMaps', appGwName, 'appUrlPathMap')
+                  }
+                }
+              : {
+                  ruleType: 'Basic'
+                  priority: 100
+                  httpListener: {
+                    id: resourceId('Microsoft.Network/applicationGateways/httpListeners', appGwName, 'httpListener')
+                  }
+                  backendAddressPool: {
+                    id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'acaBackendPool')
+                  }
+                  backendHttpSettings: {
+                    id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'acaHttpsSettings')
+                  }
+                }
           }
-          backendAddressPool: {
-            id: resourceId('Microsoft.Network/applicationGateways/backendAddressPools', appGwName, 'acaBackendPool')
-          }
-          backendHttpSettings: {
-            id: resourceId('Microsoft.Network/applicationGateways/backendHttpSettingsCollection', appGwName, 'acaHttpSettings')
-          }
-        }
-      }
-    ]
+        ]
   }
 }
 

@@ -5,7 +5,7 @@
 
 ## ディレクトリ構成
 - `infra/main.bicep`: サブスクリプションスコープのエントリーポイント（Resource Group 作成・モジュール呼び出し）
-- `infra/modules/`: リソースファミリー単位の Bicep モジュール（`identity.bicep`, `network.bicep`, `private-endpoint.bicep`, `log-analytics.bicep`, `key-vault.bicep`, `acr.bicep`, `storage.bicep`, `static-web-app.bicep`, `postgresql.bicep`, `redis.bicep`, `container-apps.bicep`, `db-backup-job.bicep`, `app-gateway.bicep`, `alerts.bicep`）
+- `infra/modules/`: リソースファミリー単位の Bicep モジュール（`identity.bicep`, `network.bicep`, `private-endpoint.bicep`, `log-analytics.bicep`, `key-vault.bicep`, `acr.bicep`, `storage.bicep`, `static-web-app.bicep`, `postgresql.bicep`, `redis.bicep`, `container-apps.bicep`, `db-backup-job.bicep`, `tls-cert-job.bicep`, `app-gateway.bicep`, `alerts.bicep`）
 - `infra/main.bicepparam`: 環境パラメータ定義（`dev` / `stg` / `prod`）
 - `scripts/`: 検証・What-If・デプロイ・削除用シェルスクリプト
 - `.vscode/` & `azure-setup.code-workspace`: VS Code ワークスペース設定と推奨拡張機能
@@ -21,6 +21,7 @@
 - ローカル検証（Azure ログイン不要）: `bash scripts/validate.sh`
 - 差分確認（What-If）: `bash scripts/whatif.sh`
 - デプロイ（What-If 確認付き）: `bash scripts/deploy.sh`
+- TLS 証明書登録（Key Vault）: `bash scripts/import-cert.sh <pfx-file | --self-signed domain>`
 - リソースグループ削除: `bash scripts/destroy.sh [namePrefix] [env]`（デフォルト: `azsetup` `dev`）
 
 ## エージェント向け運用ルール

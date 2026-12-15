@@ -100,6 +100,9 @@ param blobContainerName string
 @description('ストレージアクセスキーを参照する Key Vault シークレット URI。')
 param storageKeySecretUri string
 
+@description('Laravel の APP_URL に注入する公開ベース URL（例: https://app.example.com。空文字なら未注入）。')
+param appUrl string = ''
+
 // ログ送信先の Log Analytics ワークスペースを参照
 resource logAnalytics 'Microsoft.OperationalInsights/workspaces@2025-02-01' existing = {
   name: logAnalyticsWorkspaceName
@@ -156,8 +159,9 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
         // Apache コンテナが Listen するポート番号（Nginx 等に変える場合はここを合わせる）
         targetPort: 80
         transport: 'http'
-        // VNet 内部の AppGW → Container Apps 間通信のため HTTP を許可
-        allowInsecure: true
+        // VNet 内部の AppGW → Container Apps 間通信も HTTPS:443 で E2E 暗号化（平文 HTTP を拒否）
+        // ※ Container Apps 基盤の Envoy が TLS 終端し、コンテナ内の targetPort: 80 へ転送する
+        allowInsecure: false
       }
       // ACR との連携：Managed Identity（AcrPull）によりパスワードレスでイメージを Pull
       registries: [
@@ -198,81 +202,95 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
           }
           // Laravel の .env と同じ変数名で自動注入
           // 秘密値は value ではなく secretRef で上記 secrets を参照する
-          env: [
-            {
-              name: 'APP_ENV'
-              value: environmentName
-            }
-            {
-              // Laravel のログを stderr へ出力し、Log Analytics へ自動転送させる
-              name: 'LOG_CHANNEL'
-              value: 'stderr'
-            }
-            {
-              // Azure SDK（DefaultAzureCredential）が User-Assigned Managed Identity を自動認識するための ID
-              name: 'AZURE_CLIENT_ID'
-              value: managedIdentityClientId
-            }
-            // --- PostgreSQL 接続設定（Private Endpoint 経由で閉域接続） ---
-            {
-              name: 'DB_CONNECTION'
-              value: 'pgsql'
-            }
-            {
-              name: 'DB_HOST'
-              value: postgresHost
-            }
-            {
-              name: 'DB_PORT'
-              value: '5432'
-            }
-            {
-              name: 'DB_DATABASE'
-              value: postgresDatabase
-            }
-            {
-              name: 'DB_USERNAME'
-              value: postgresAdminLogin
-            }
-            {
-              name: 'DB_PASSWORD'
-              secretRef: 'db-password'
-            }
-            // --- Redis 接続設定（Private Endpoint 経由・TLS 6380 ポート） ---
-            {
-              name: 'REDIS_HOST'
-              value: redisHost
-            }
-            {
-              name: 'REDIS_PORT'
-              value: string(redisPort)
-            }
-            {
-              name: 'REDIS_PASSWORD'
-              secretRef: 'redis-password'
-            }
-            {
-              name: 'REDIS_SCHEME'
-              value: 'tls'
-            }
-            // --- Azure Blob Storage 接続設定（VNet Service Endpoint 経由） ---
-            {
-              name: 'AZURE_STORAGE_NAME'
-              value: storageAccountName
-            }
-            {
-              name: 'AZURE_STORAGE_KEY'
-              secretRef: 'storage-key'
-            }
-            {
-              name: 'AZURE_STORAGE_URL'
-              value: blobEndpoint
-            }
-            {
-              name: 'AZURE_STORAGE_CONTAINER'
-              value: blobContainerName
-            }
-          ]
+          env: concat(
+            !empty(appUrl)
+              ? [
+                  {
+                    name: 'APP_URL'
+                    value: appUrl
+                  }
+                ]
+              : [],
+            [
+              {
+                name: 'APP_ENV'
+                value: environmentName
+              }
+              {
+                // Laravel のログを stderr へ出力し、Log Analytics へ自動転送させる
+                name: 'LOG_CHANNEL'
+                value: 'stderr'
+              }
+              {
+                // Azure SDK（DefaultAzureCredential）が User-Assigned Managed Identity を自動認識するための ID
+                name: 'AZURE_CLIENT_ID'
+                value: managedIdentityClientId
+              }
+              // --- PostgreSQL 接続設定（Private Endpoint 経由で閉域接続・TLS 必須） ---
+              {
+                name: 'DB_CONNECTION'
+                value: 'pgsql'
+              }
+              {
+                name: 'DB_HOST'
+                value: postgresHost
+              }
+              {
+                name: 'DB_PORT'
+                value: '5432'
+              }
+              {
+                name: 'DB_DATABASE'
+                value: postgresDatabase
+              }
+              {
+                name: 'DB_USERNAME'
+                value: postgresAdminLogin
+              }
+              {
+                name: 'DB_PASSWORD'
+                secretRef: 'db-password'
+              }
+              {
+                name: 'DB_SSLMODE'
+                value: 'require'
+              }
+              // --- Redis 接続設定（Private Endpoint 経由・TLS 6380 ポート） ---
+              {
+                name: 'REDIS_HOST'
+                value: redisHost
+              }
+              {
+                name: 'REDIS_PORT'
+                value: string(redisPort)
+              }
+              {
+                name: 'REDIS_PASSWORD'
+                secretRef: 'redis-password'
+              }
+              {
+                name: 'REDIS_SCHEME'
+                value: 'tls'
+              }
+              // --- Azure Blob Storage 接続設定（VNet Service Endpoint 経由） ---
+              {
+                name: 'AZURE_STORAGE_NAME'
+                value: storageAccountName
+              }
+              {
+                name: 'AZURE_STORAGE_KEY'
+                secretRef: 'storage-key'
+              }
+              {
+                name: 'AZURE_STORAGE_URL'
+                value: blobEndpoint
+              }
+              {
+                name: 'AZURE_STORAGE_CONTAINER'
+                value: blobContainerName
+              }
+            ]
+          )
         }
       ]
       // オートスケール設定（最小〜最大レプリカ数）

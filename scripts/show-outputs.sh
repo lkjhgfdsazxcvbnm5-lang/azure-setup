@@ -22,18 +22,25 @@ else
 fi
 
 ACR_NAME="$(az acr list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
-ST_NAME="$(az storage account list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
+ST_NAME="$(az storage account list -g "$RG_NAME" --query "[? !starts_with(name, 'stacme')].name | [0]" -o tsv 2>/dev/null || true)"
 REDIS_NAME="$(az redis list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 PG_HOST="$(az postgres flexible-server list -g "$RG_NAME" --query '[0].fullyQualifiedDomainName' -o tsv 2>/dev/null || true)"
 ACA_NAME="$(az containerapp list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
-DB_BACKUP_JOB="$(az containerapp job list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
+DB_BACKUP_JOB="$(az containerapp job list -g "$RG_NAME" --query "[?starts_with(name, 'caj-dbbackup-')].name | [0]" -o tsv 2>/dev/null || true)"
+TLS_CERT_JOB="$(az containerapp job list -g "$RG_NAME" --query "[?starts_with(name, 'caj-cert-')].name | [0]" -o tsv 2>/dev/null || true)"
 AGW_IP="$(az network public-ip list -g "$RG_NAME" --query '[0].ipAddress' -o tsv 2>/dev/null || true)"
+AGW_HAS_HTTPS="$(az network application-gateway list -g "$RG_NAME" --query "[0].httpListeners[?protocol=='Https'] | length(@)" -o tsv 2>/dev/null || echo '0')"
 SWA_HOST="$(az staticwebapp list -g "$RG_NAME" --query '[0].defaultHostname' -o tsv 2>/dev/null || true)"
 ALERT_AG="$(az monitor action-group list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 
 echo ""
 echo "=== Endpoints ==="
-echo "App Gateway URL : http://${AGW_IP:-<pending>}"
+echo "App Gateway IP  : ${AGW_IP:-<pending>}"
+if [[ "${AGW_HAS_HTTPS:-0}" -gt 0 ]]; then
+  echo "App Gateway TLS : Enabled (HTTPS:443 + HTTP->HTTPS redirect)"
+else
+  echo "App Gateway URL : http://${AGW_IP:-<pending>} (HTTP only / tlsMode=none)"
+fi
 if [[ -n "$SWA_HOST" ]]; then
   echo "Static Web App  : https://${SWA_HOST}"
 else
@@ -43,6 +50,10 @@ echo "Container App   : ${ACA_NAME:-<none>}"
 echo "DB Backup Job   : ${DB_BACKUP_JOB:-<disabled or none>}"
 if [[ -n "$DB_BACKUP_JOB" ]]; then
   echo "  -> Manual run : az containerapp job start -n ${DB_BACKUP_JOB} -g ${RG_NAME}"
+fi
+echo "TLS Cert Job    : ${TLS_CERT_JOB:-<disabled or none>}"
+if [[ -n "$TLS_CERT_JOB" ]]; then
+  echo "  -> Manual run : az containerapp job start -n ${TLS_CERT_JOB} -g ${RG_NAME}"
 fi
 echo "Alert ActionGrp : ${ALERT_AG:-<disabled or none>}"
 
@@ -91,6 +102,7 @@ DB_PORT=5432
 DB_DATABASE=appdb
 DB_USERNAME=pgadmin
 DB_PASSWORD=<POSTGRES_ADMIN_PASSWORD>
+DB_SSLMODE=require
 
 REDIS_HOST=${REDIS_HOST:-<pending>}
 REDIS_PORT=6380

@@ -30,8 +30,20 @@ param environmentName string
 @description('Key Vault に付与するタグ。')
 param tags object
 
-@description('Key Vault Secrets User ロールを付与するプリンシパル ID。')
+@description('Key Vault Secrets User ロールを付与するプリンシパル ID（Container Apps 用）。')
 param managedIdentityPrincipalId string
+
+@description('Application Gateway から Key Vault 証明書を参照するかどうか（true 時は AzureServices バイパスを有効化）。')
+param enableAppGatewayCertAccess bool = false
+
+@description('Key Vault Secrets User ロールを付与する Application Gateway 用プリンシパル ID。')
+param appGatewayIdentityPrincipalId string = ''
+
+@description('Let\'s Encrypt 証明書自動更新ジョブ用に Key Vault Certificates Officer 権限を付与するかどうか。')
+param enableAutoCertRenewal bool = false
+
+@description('Application Gateway が参照する Key Vault 上の証明書名（バージョンレス URI 生成用）。')
+param tlsCertificateName string = 'appgw-tls-cert'
 
 @description('シークレットとして登録する PostgreSQL 管理者パスワード。')
 @secure()
@@ -46,8 +58,11 @@ param storageAccountName string
 // Key Vault 名は「3〜24 文字・英数字とハイフン・Azure 全体でグローバル一意」
 var keyVaultName = take('kv-${namePrefix}-${environmentName}-${uniqueString(resourceGroup().id)}', 24)
 
-// Azure 組み込みロール「Key Vault Secrets User」（シークレットの値の読み取り専用権限）
+// Azure 組み込みロール「Key Vault Secrets User」（シークレット・証明書秘密鍵の読み取り専用権限）
 var kvSecretsUserRoleId = '4633458b-17de-408a-b874-0445c86b69e6'
+
+// Azure 組み込みロール「Key Vault Certificates Officer」（証明書のインポート・更新権限。tlsMode = 'auto' 時のみ使用）
+var kvCertificatesOfficerRoleId = 'a4417e6f-fecd-4de8-b567-7b0420556985'
 
 // 作成済みリソースへの参照（ARM テンプレート内で安全にキーを読み取ってシークレット登録するため）
 resource redis 'Microsoft.Cache/redis@2024-11-01' existing = {
@@ -75,10 +90,12 @@ resource keyVault 'Microsoft.KeyVault/vaults@2026-05-15' = {
     enableSoftDelete: true           // 削除された Vault / シークレットを 90 日間復元可能に保持
     softDeleteRetentionInDays: 90
     enablePurgeProtection: true      // 保持期間中の完全消去（パージ）を禁止して誤削除・攻撃を防止
-    publicNetworkAccess: 'Disabled'  // インターネットからの直接アクセスを完全遮断（Private Endpoint 経由のみ）
+    // TLS 有効時は AppGW v2（Azure 信頼済みサービス）が証明書を取得できるよう Enabled + defaultAction: Deny + bypass: AzureServices とする
+    // ※ VNet 内からの通信は引き続き Private Endpoint 経由で行われ、許可されていない外部通信はすべて遮断される
+    publicNetworkAccess: enableAppGatewayCertAccess ? 'Enabled' : 'Disabled'
     networkAcls: {
       defaultAction: 'Deny'
-      bypass: 'AzureServices'        // ARM デプロイ等の Azure 内部基盤からの操作のみ許可
+      bypass: 'AzureServices'        // ARM デプロイおよび AppGW 等の Azure 信頼済みサービスのみ例外許可
     }
   }
 }
@@ -92,6 +109,28 @@ resource kvSecretsUserRole 'Microsoft.Authorization/roleAssignments@2022-04-01' 
   scope: keyVault
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', kvSecretsUserRoleId)
+    principalId: managedIdentityPrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// 2-2. Application Gateway 用 Managed Identity への Key Vault Secrets User ロール付与（TLS 有効時のみ）
+resource appGwKvSecretsUserRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (enableAppGatewayCertAccess && !empty(appGatewayIdentityPrincipalId)) {
+  name: guid(keyVault.id, appGatewayIdentityPrincipalId, kvSecretsUserRoleId)
+  scope: keyVault
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', kvSecretsUserRoleId)
+    principalId: appGatewayIdentityPrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// 2-3. Container Apps Job（証明書自動更新）用の Key Vault Certificates Officer ロール付与（tlsMode = 'auto' 時のみ）
+resource kvCertificatesOfficerRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (enableAutoCertRenewal) {
+  name: guid(keyVault.id, managedIdentityPrincipalId, kvCertificatesOfficerRoleId)
+  scope: keyVault
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', kvCertificatesOfficerRoleId)
     principalId: managedIdentityPrincipalId
     principalType: 'ServicePrincipal'
   }
@@ -133,3 +172,5 @@ output vaultUri string = keyVault.properties.vaultUri
 output dbCredSecretUri string = dbPasswordSecret.properties.secretUri
 output redisCredSecretUri string = redisPasswordSecret.properties.secretUri
 output storageCredSecretUri string = storageKeySecret.properties.secretUri
+// AppGW の sslCertificates.keyVaultSecretId へ渡すバージョンレス URI（証明書更新時に自動追従）
+output tlsCertKeyVaultUri string = '${keyVault.properties.vaultUri}secrets/${tlsCertificateName}'
