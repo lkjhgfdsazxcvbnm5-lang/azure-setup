@@ -1,20 +1,23 @@
 // =============================================================================
-// redis.bicep — キャッシュ・セッション保存先（Azure Cache for Redis）
+// redis.bicep — キャッシュ・セッション保存先（Azure Managed Redis）
 // =============================================================================
 // 【このファイルで作るもの】
-//   Laravel のセッション・キャッシュ・キューで使うマネージド Redis を作成します。
+//   Laravel のセッション・キャッシュ・キューで使う Azure Managed Redis
+//   （Microsoft.Cache/redisEnterprise + 既定データベース default）を作成します。
 //
 // 【ポイント】
-//   ・暗号化されていない 6379 ポートは閉じ、暗号化済みの 6380 ポート（TLS）のみ許可します
+//   ・旧 Azure Cache for Redis の後継サービス（Azure Managed Redis）を使用します
+//   ・TLS 1.2 以上（ポート 10000・clientProtocol: Encrypted）を強制します
 //   ・インターネットからの直接接続をオフにし、VNet 内（Private Endpoint）経由のみ許可します
+//   ・EnterpriseCluster ポリシーにより Laravel から単一エンドポイントとしてそのまま接続できます
 //   ・アクセスキーは自動で Key Vault へ保存され、Laravel へ安全に渡されます
 //
 // 【参考リンク（Microsoft 公式ドキュメント）】
-//   @see https://learn.microsoft.com/ja-jp/azure/azure-cache-for-redis/cache-private-link
-//   @see https://learn.microsoft.com/ja-jp/azure/azure-cache-for-redis/cache-network-isolation
+//   @see https://learn.microsoft.com/ja-jp/azure/redis/overview
+//   @see https://learn.microsoft.com/ja-jp/azure/redis/how-to-private-link
 // =============================================================================
 
-@description('Azure Cache for Redis の配置先リージョン。')
+@description('Azure Managed Redis の配置先リージョン。')
 param location string
 
 @description('リソース命名に使用する短い英小文字プレフィックス（2〜8 文字）。')
@@ -25,59 +28,71 @@ param namePrefix string
 @description('デプロイ先の環境名（dev / stg / prod）。')
 param environmentName string
 
-@description('Redis の SKU 名（Basic / Standard / Premium）。')
+@description('Azure Managed Redis の SKU 名（例: Balanced_B0 / Balanced_B1 / MemoryOptimized_M10）。')
 @allowed([
-  'Basic'
-  'Standard'
-  'Premium'
+  'Balanced_B0'
+  'Balanced_B1'
+  'Balanced_B3'
+  'Balanced_B5'
+  'Balanced_B10'
+  'MemoryOptimized_M10'
+  'ComputeOptimized_X3'
 ])
-param skuName string = 'Standard'
+param skuName string = 'Balanced_B0'
 
-@description('Redis の SKU ファミリー（Basic/Standard は C、Premium は P）。')
+@description('高可用性（HA・レプリケーション）を有効にするかどうか（Enabled / Disabled）。')
 @allowed([
-  'C'
-  'P'
+  'Enabled'
+  'Disabled'
 ])
-param skuFamily string = 'C'
+param highAvailability string = 'Enabled'
 
-@description('Redis のキャッシュ容量サイズ（C は 0〜6、P は 1〜5）。')
-@minValue(0)
-@maxValue(6)
-param skuCapacity int = 1
-
-@description('Azure Cache for Redis に付与するタグ。')
+@description('Azure Managed Redis に付与するタグ。')
 param tags object
 
-// Redis 名は Azure 全体でグローバルに一意（1〜63文字・英数字とハイフンのみ）
-// uniqueString(resourceGroup().id) を末尾に付与して他アカウントとの名前衝突を防ぐ
-var redisName = take('redis-${namePrefix}-${environmentName}-${uniqueString(resourceGroup().id)}', 63)
+// クラスター名は Azure 全体でグローバル一意（1〜60文字・英数字とハイフンのみ）
+var redisName = take('amr-${namePrefix}-${environmentName}-${uniqueString(resourceGroup().id)}', 60)
 
 // -----------------------------------------------------------------------------
-// Azure Cache for Redis 本体
+// 1. Azure Managed Redis クラスター本体
 // -----------------------------------------------------------------------------
-resource redis 'Microsoft.Cache/redis@2024-11-01' = {
+resource redisCluster 'Microsoft.Cache/redisEnterprise@2025-07-01' = {
   name: redisName
   location: location
   tags: tags
+  sku: {
+    name: skuName
+  }
   properties: {
-    sku: {
-      // デフォルトは Standard C1（1 GB・2 ノードレプリケーション）
-      name: skuName
-      family: skuFamily
-      capacity: skuCapacity
-    }
-    // 非 SSL（6379）を無効化し、TLS 1.2 以上（6380）での接続を強制
-    // → Laravel 側では REDIS_PORT=6380, REDIS_SCHEME=tls で接続する
-    enableNonSslPort: false
+    highAvailability: highAvailability
     minimumTlsVersion: '1.2'
     // インターネットからの直接接続を完全禁止（main.bicep の Private Endpoint 経由のみ）
     publicNetworkAccess: 'Disabled'
   }
 }
 
-output id string = redis.id
-output name string = redis.name
-// Laravel の REDIS_HOST に渡す FQDN（例: redis-azsetup-prod-xxxx.redis.cache.windows.net）
-output hostName string = redis.properties.hostName
-// 通常は 6380（TLS ポート）
-output sslPort int = redis.properties.sslPort
+// -----------------------------------------------------------------------------
+// 2. 既定データベース（name は仕様上 'default' 固定）
+// -----------------------------------------------------------------------------
+resource redisDatabase 'Microsoft.Cache/redisEnterprise/databases@2025-07-01' = {
+  parent: redisCluster
+  name: 'default'
+  properties: {
+    // TLS 暗号化通信のみ許可（ポート 10000）
+    clientProtocol: 'Encrypted'
+    // 単一エンドポイントとして透過的に扱えるため Laravel（phpredis / predis）と相性が良い
+    clusteringPolicy: 'EnterpriseCluster'
+    // 容量逼迫時は TTL 付きキーの古いものから自動削除
+    evictionPolicy: 'VolatileLRU'
+    port: 10000
+    // Key Vault 自動登録＋Laravel からのアクセスキー認証を有効化
+    accessKeysAuthentication: 'Enabled'
+  }
+}
+
+output id string = redisCluster.id
+output name string = redisCluster.name
+// Laravel の REDIS_HOST に渡す FQDN（例: amr-azsetup-prod-xxxx.japaneast.redis.azure.net）
+output hostName string = redisCluster.properties.hostName
+// Azure Managed Redis の既定 TLS ポート（10000）
+output sslPort int = redisDatabase.properties.port

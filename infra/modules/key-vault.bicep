@@ -73,8 +73,13 @@ var kvSecretsUserRoleId = '4633458b-17de-408a-b874-0445c86b69e6'
 var kvCertificatesOfficerRoleId = 'a4417e6f-fecd-4de8-b567-7b0420556985'
 
 // 作成済みリソースへの参照（ARM テンプレート内で安全にキーを読み取ってシークレット登録するため）
-resource redis 'Microsoft.Cache/redis@2024-11-01' existing = {
+resource redisCluster 'Microsoft.Cache/redisEnterprise@2025-07-01' existing = {
   name: redisName
+}
+
+resource redisDatabase 'Microsoft.Cache/redisEnterprise/databases@2025-07-01' existing = {
+  parent: redisCluster
+  name: 'default'
 }
 
 resource storageAccount 'Microsoft.Storage/storageAccounts@2025-01-01' existing = {
@@ -160,7 +165,7 @@ resource redisPasswordSecret 'Microsoft.KeyVault/vaults/secrets@2026-05-15' = {
   parent: keyVault
   name: 'redis-password'
   properties: {
-    value: redis.listKeys().primaryKey
+    value: redisDatabase.listKeys().primaryKey
   }
 }
 

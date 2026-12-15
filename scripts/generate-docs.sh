@@ -145,16 +145,16 @@ PG_TIER="$(az postgres flexible-server list -g "$RG_NAME" --query '[0].sku.tier'
 PG_STORAGE="$(az postgres flexible-server list -g "$RG_NAME" --query '[0].storage.storageSizeGb' -o tsv 2>/dev/null || true)"
 PG_HA="$(az postgres flexible-server list -g "$RG_NAME" --query '[0].highAvailability.mode' -o tsv 2>/dev/null || true)"
 
-REDIS_NAME="$(az redis list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
+REDIS_NAME="$(az redisenterprise list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 REDIS_HOST=""
-REDIS_PORT="6380"
+REDIS_PORT="10000"
 REDIS_SKU=""
 REDIS_KEY=""
 if [[ -n "$REDIS_NAME" ]]; then
-  REDIS_HOST="$(az redis show -n "$REDIS_NAME" -g "$RG_NAME" --query 'hostName' -o tsv 2>/dev/null || true)"
-  REDIS_PORT="$(az redis show -n "$REDIS_NAME" -g "$RG_NAME" --query 'sslPort' -o tsv 2>/dev/null || echo '6380')"
-  REDIS_SKU="$(az redis show -n "$REDIS_NAME" -g "$RG_NAME" --query "join(' ', [sku.name, join('', [sku.family, to_string(sku.capacity)])])" -o tsv 2>/dev/null || true)"
-  REDIS_KEY="$(az redis list-keys -n "$REDIS_NAME" -g "$RG_NAME" --query 'primaryKey' -o tsv 2>/dev/null || true)"
+  REDIS_HOST="$(az redisenterprise show -n "$REDIS_NAME" -g "$RG_NAME" --query 'hostName' -o tsv 2>/dev/null || true)"
+  REDIS_PORT="$(az redisenterprise database show --cluster-name "$REDIS_NAME" -g "$RG_NAME" --database-name default --query 'port' -o tsv 2>/dev/null || echo '10000')"
+  REDIS_SKU="$(az redisenterprise show -n "$REDIS_NAME" -g "$RG_NAME" --query 'sku.name' -o tsv 2>/dev/null || true)"
+  REDIS_KEY="$(az redisenterprise database list-keys --cluster-name "$REDIS_NAME" -g "$RG_NAME" --database-name default --query 'primaryKey' -o tsv 2>/dev/null || true)"
 fi
 
 ST_NAME="$(az storage account list -g "$RG_NAME" --query "[? !starts_with(name, 'stacme')].name | [0]" -o tsv 2>/dev/null || true)"

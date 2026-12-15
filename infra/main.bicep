@@ -110,25 +110,24 @@ param postgresBackupRetentionDays int = 7
 ])
 param postgresHighAvailabilityMode string = 'Disabled'
 
-@description('Redis の SKU 名（Basic / Standard / Premium）。')
+@description('Azure Managed Redis の SKU 名（例: Balanced_B0 / Balanced_B1 / MemoryOptimized_M10）。')
 @allowed([
-  'Basic'
-  'Standard'
-  'Premium'
+  'Balanced_B0'
+  'Balanced_B1'
+  'Balanced_B3'
+  'Balanced_B5'
+  'Balanced_B10'
+  'MemoryOptimized_M10'
+  'ComputeOptimized_X3'
 ])
-param redisSkuName string = 'Standard'
+param redisSkuName string = 'Balanced_B0'
 
-@description('Redis の SKU ファミリー（Basic/Standard は C、Premium は P）。')
+@description('Azure Managed Redis の高可用性（Enabled / Disabled）。')
 @allowed([
-  'C'
-  'P'
+  'Enabled'
+  'Disabled'
 ])
-param redisSkuFamily string = 'C'
-
-@description('Redis のキャッシュ容量サイズ（C は 0〜6、P は 1〜5）。')
-@minValue(0)
-@maxValue(6)
-param redisSkuCapacity int = 0
+param redisHighAvailability string = 'Enabled'
 
 @description('Container Apps 環境のゾーン冗長を有効にするかどうか。')
 param containerAppZoneRedundant bool = true
@@ -459,7 +458,7 @@ module postgresqlPrivateEndpoint 'modules/private-endpoint.bicep' = {
   }
 }
 
-// 4-3. Azure Cache for Redis（TLS 1.2・パブリックアクセス遮断）
+// 4-3. Azure Managed Redis（TLS 1.2・ポート 10000・パブリックアクセス遮断）
 //      @see infra/modules/redis.bicep
 module redis 'modules/redis.bicep' = {
   name: 'redis-${namePrefix}-${environmentName}'
@@ -469,14 +468,13 @@ module redis 'modules/redis.bicep' = {
     namePrefix: namePrefix
     environmentName: environmentName
     skuName: redisSkuName
-    skuFamily: redisSkuFamily
-    skuCapacity: redisSkuCapacity
+    highAvailability: redisHighAvailability
     tags: tags
   }
 }
 
-// 4-4. Redis 用 Private Endpoint（snet-pe に配置し VNet 内からのみ接続許可）
-//      @see https://learn.microsoft.com/ja-jp/azure/azure-cache-for-redis/cache-private-link
+// 4-4. Azure Managed Redis 用 Private Endpoint（snet-pe に配置し VNet 内からのみ接続許可）
+//      @see https://learn.microsoft.com/ja-jp/azure/redis/how-to-private-link
 module redisPrivateEndpoint 'modules/private-endpoint.bicep' = {
   name: 'pe-redis-${namePrefix}-${environmentName}'
   scope: rg
@@ -487,9 +485,9 @@ module redisPrivateEndpoint 'modules/private-endpoint.bicep' = {
     vnetId: network.outputs.vnetId
     targetResourceId: redis.outputs.id
     groupIds: [
-      'redisCache'
+      'redisEnterprise'
     ]
-    privateDnsZoneName: 'privatelink.redis.cache.windows.net'
+    privateDnsZoneName: 'privatelink.redis.azure.net'
     tags: tags
   }
 }

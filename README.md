@@ -170,7 +170,7 @@ bash scripts/destroy.sh <prefix> <env>
 | リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
 | :--- | :--- | :--- | :--- |
 | **PostgreSQL Flexible Server** | アプリのメインデータベース（初期 DB `appdb`・内部は Private Endpoint・外部は固定 IP 許可） | v16 / `Standard_B2s` / 32GB / バックアップ 7 日 / HA オフ | `modules/postgresql.bicep` |
-| **Azure Cache for Redis** | キャッシュ・セッション・キュー用の高速メモリ DB（TLS 暗号化・完全閉域） | `Standard C0` (250MB・2 ノード冗長) | `modules/redis.bicep` |
+| **Azure Managed Redis** | キャッシュ・セッション・キュー用の高速メモリ DB（TLS 暗号化・ポート 10000・完全閉域） | `Balanced_B0` (0.5GB・HA 有効) | `modules/redis.bicep` |
 | **Blob Storage** | アップロード用 `uploads` と DB バックアップ用 `db-backups`（最初から `Cold` 層保存・自動削除なし）を保存 | `Standard_ZRS` / VNet 限定（Service Endpoint） | `modules/storage.bicep` |
 
 ### セキュリティ・管理・監視

@@ -57,10 +57,9 @@ param postgresStorageSizeGB = 32                    // ディスク容量（GB�
 param postgresBackupRetentionDays = 7               // バックアップ保持日数（7〜35 日）
 param postgresHighAvailabilityMode = 'Disabled'     // 高可用性（'ZoneRedundant' | 'SameZone' | 'Disabled'）
 
-// Azure Cache for Redis（キャッシュのサイズ：Standard C0 = 250MB・2 ノード冗長・SLA 99.9%）
-param redisSkuName = 'Standard'                     // 'Basic' | 'Standard' | 'Premium'
-param redisSkuFamily = 'C'                          // Basic/Standard は 'C'、Premium は 'P'
-param redisSkuCapacity = 0                          // 容量レベル（C は 0〜6、P は 1〜5）
+// Azure Managed Redis（キャッシュのサイズ：Balanced_B0 = 0.5GB・HA 有効）
+param redisSkuName = 'Balanced_B0'                  // 'Balanced_B0' | 'Balanced_B1' | 'Balanced_B3' 等
+param redisHighAvailability = 'Enabled'             // 'Enabled'（冗長あり）| 'Disabled'（単一ノード・コスト優先）
 
 // Container Apps（Laravel コンテナのスペックと自動スケール台数）
 param containerAppZoneRedundant = true              // ゾーン冗長（障害時の耐性を高める）

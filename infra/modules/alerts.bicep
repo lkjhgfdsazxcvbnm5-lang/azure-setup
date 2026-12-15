@@ -42,7 +42,7 @@ param certRenewJobId string = ''
 @description('監視対象となる PostgreSQL フレキシブルサーバーのリソース ID。')
 param postgresServerId string
 
-@description('監視対象となる Azure Cache for Redis のリソース ID。')
+@description('監視対象となる Azure Managed Redis のリソース ID。')
 param redisId string
 
 @description('月額コスト予算アラートの上限金額（サブスクリプション請求通貨。0 以下なら予算アラートを作成しない）。')
@@ -218,7 +218,7 @@ var metricAlertRules = [
     evaluationFrequency: 'PT5M'
     windowSize: 'PT15M'
     metricName: 'usedmemorypercentage'
-    metricNamespace: 'Microsoft.Cache/Redis'
+    metricNamespace: 'Microsoft.Cache/redisEnterprise'
     timeAggregation: 'Maximum'
     operator: 'GreaterThan'
     threshold: 85
@@ -232,7 +232,7 @@ var metricAlertRules = [
     evaluationFrequency: 'PT5M'
     windowSize: 'PT15M'
     metricName: 'serverLoad'
-    metricNamespace: 'Microsoft.Cache/Redis'
+    metricNamespace: 'Microsoft.Cache/redisEnterprise'
     timeAggregation: 'Maximum'
     operator: 'GreaterThan'
     threshold: 85

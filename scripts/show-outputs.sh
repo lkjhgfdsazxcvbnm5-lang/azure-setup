@@ -23,7 +23,7 @@ fi
 
 ACR_NAME="$(az acr list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 ST_NAME="$(az storage account list -g "$RG_NAME" --query "[? !starts_with(name, 'stacme')].name | [0]" -o tsv 2>/dev/null || true)"
-REDIS_NAME="$(az redis list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
+REDIS_NAME="$(az redisenterprise list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 PG_HOST="$(az postgres flexible-server list -g "$RG_NAME" --query '[0].fullyQualifiedDomainName' -o tsv 2>/dev/null || true)"
 ACA_NAME="$(az containerapp list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 DB_BACKUP_JOB="$(az containerapp job list -g "$RG_NAME" --query "[?starts_with(name, 'caj-dbbackup-')].name | [0]" -o tsv 2>/dev/null || true)"
@@ -84,10 +84,12 @@ if [[ -n "$ST_NAME" ]]; then
 fi
 
 REDIS_HOST=""
+REDIS_PORT="10000"
 REDIS_KEY=""
 if [[ -n "$REDIS_NAME" ]]; then
-  REDIS_HOST="$(az redis show -n "$REDIS_NAME" -g "$RG_NAME" --query 'hostName' -o tsv)"
-  REDIS_KEY="$(az redis list-keys -n "$REDIS_NAME" -g "$RG_NAME" --query 'primaryKey' -o tsv)"
+  REDIS_HOST="$(az redisenterprise show -n "$REDIS_NAME" -g "$RG_NAME" --query 'hostName' -o tsv 2>/dev/null || true)"
+  REDIS_PORT="$(az redisenterprise database show --cluster-name "$REDIS_NAME" -g "$RG_NAME" --database-name default --query 'port' -o tsv 2>/dev/null || echo '10000')"
+  REDIS_KEY="$(az redisenterprise database list-keys --cluster-name "$REDIS_NAME" -g "$RG_NAME" --database-name default --query 'primaryKey' -o tsv 2>/dev/null || true)"
 fi
 
 echo ""
@@ -105,7 +107,7 @@ DB_PASSWORD=<POSTGRES_ADMIN_PASSWORD>
 DB_SSLMODE=require
 
 REDIS_HOST=${REDIS_HOST:-<pending>}
-REDIS_PORT=6380
+REDIS_PORT=${REDIS_PORT}
 REDIS_PASSWORD=${REDIS_KEY:-<pending>}
 REDIS_SCHEME=tls
 
