@@ -2,7 +2,7 @@
 // private-endpoint.bicep — 閉域接続セット（Private Endpoint + Private DNS）
 // =============================================================================
 // 【このファイルで作るもの】
-//   Blob Storage・Redis・Key Vault・Static Web Apps をインターネットから切り離し、
+//   PostgreSQL・Redis・Key Vault・Static Web Apps をインターネットから切り離し、
 //   社内ネットワーク（VNet）の内側だけで通信できるようにする共通部品です。
 //
 // 【ポイント】
@@ -29,15 +29,15 @@ param vnetId string
 @description('閉域接続先となる Azure リソースの ID。')
 param targetResourceId string
 
-@description('接続対象のサブリソースグループ ID 一覧（例: blob / redisCache / vault / staticSites）。')
+@description('接続対象のサブリソースグループ ID 一覧（例: postgresqlServer / redisCache / vault / staticSites）。')
 // サービスごとに Azure で厳密に定められたサブリソース名を指定する
-// - Blob Storage   : ['blob']
+// - PostgreSQL     : ['postgresqlServer']
 // - Redis          : ['redisCache']
 // - Key Vault      : ['vault']
 // - Static Web Apps: ['staticSites']
 param groupIds array
 
-@description('Private DNS ゾーン名（例: privatelink.blob.core.windows.net）。')
+@description('Private DNS ゾーン名（例: privatelink.vaultcore.azure.net）。')
 // @see https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
 param privateDnsZoneName string
 

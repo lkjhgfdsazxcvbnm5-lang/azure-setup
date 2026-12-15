@@ -114,7 +114,7 @@ bash scripts/destroy.sh <prefix> <env>
 | **Application Gateway + WAF** | 外部からの窓口。攻撃（SQLi・XSS 等）を遮断し、URL パスごとに振り分け | `WAF_v2` / 最小 1〜最大 5 | `modules/app-gateway.bicep` |
 | **Public IP** | Application Gateway に割り当てる固定のグローバル IP | `Standard` / 静的 / ゾーン冗長 | `modules/app-gateway.bicep` |
 | **Virtual Network (VNet) + NSG** | Azure 内の専用ネットワーク（3 つのサブネットに分割し通信を制限） | `10.0.0.0/16` / NSG ×2 | `modules/network.bicep` |
-| **Private Endpoint + Private DNS** | PostgreSQL・Redis・Storage・Key Vault・SWA を VNet 内部から閉域接続する仕組み | 最大 5 箇所（SWA オフ時は 4） | `modules/private-endpoint.bicep` |
+| **Private Endpoint + Private DNS** | PostgreSQL・Redis・Key Vault・SWA を VNet 内部から閉域接続する仕組み | 最大 4 箇所（SWA オフ時は 3） | `modules/private-endpoint.bicep` |
 
 ### アプリとフロントエンド
 | リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |
@@ -128,7 +128,7 @@ bash scripts/destroy.sh <prefix> <env>
 | :--- | :--- | :--- | :--- |
 | **PostgreSQL Flexible Server** | アプリのメインデータベース（初期 DB `appdb`・内部は Private Endpoint・外部は固定 IP 許可） | v16 / `Standard_D2ds_v4` / 64GB / HA | `modules/postgresql.bicep` |
 | **Azure Cache for Redis** | キャッシュ・セッション・キュー用の高速メモリ DB（TLS 暗号化・完全閉域） | `Standard C1` (1GB) | `modules/redis.bicep` |
-| **Blob Storage** | ユーザーがアップロードした画像やファイルを保存（`uploads` コンテナ作成） | `Standard_ZRS` / 完全閉域 | `modules/storage.bicep` |
+| **Blob Storage** | ユーザーがアップロードした画像やファイルを保存（`uploads` コンテナ作成） | `Standard_ZRS` / VNet 限定（Service Endpoint） | `modules/storage.bicep` |
 
 ### セキュリティ・管理・監視
 | リソース | 役割（ひとこと説明） | デフォルト設定 | 担当ファイル |

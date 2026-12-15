@@ -7,8 +7,8 @@
 //
 // 【サブネットの役割】
 //   ・snet-appgw (10.0.0.0/24) : 入口の Application Gateway 専用
-//   ・snet-aca   (10.0.2.0/23) : Laravel コンテナ（Container Apps）専用
-//   ・snet-pe    (10.0.5.0/24) : Private Endpoint（PostgreSQL / Redis / Blob / Key Vault / SWA）専用
+//   ・snet-aca   (10.0.2.0/23) : Laravel コンテナ（Container Apps）専用（Microsoft.Storage Service Endpoint 有効）
+//   ・snet-pe    (10.0.5.0/24) : Private Endpoint（PostgreSQL / Redis / Key Vault / SWA）専用
 //
 // 【参考リンク（Microsoft 公式ドキュメント）】
 //   @see https://learn.microsoft.com/ja-jp/azure/application-gateway/overview
@@ -171,10 +171,15 @@ resource vnet 'Microsoft.Network/virtualNetworks@2026-03-01' = {
               }
             }
           ]
+          serviceEndpoints: [
+            {
+              service: 'Microsoft.Storage'
+            }
+          ]
         }
       }
       {
-        // Private Endpoint 専用サブネット（PostgreSQL / Redis / Blob / Key Vault / SWA）
+        // Private Endpoint 専用サブネット（PostgreSQL / Redis / Key Vault / SWA）
         name: 'snet-pe'
         properties: {
           addressPrefix: '10.0.5.0/24'

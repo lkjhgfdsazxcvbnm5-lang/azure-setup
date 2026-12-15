@@ -244,7 +244,7 @@ module network 'modules/network.bicep' = {
 // Step 3: ストレージ・コンテナレジストリ・静的フロントエンド（+ Private Endpoint）
 // =============================================================================
 
-// 3-1. Blob Storage（外部アクセス遮断 + Managed Identity に Blob Data Contributor 付与）
+// 3-1. Blob Storage（VNet Service Endpoint で snet-aca のみ許可 + Managed Identity に Blob Data Contributor 付与）
 //      @see infra/modules/storage.bicep
 module storage 'modules/storage.bicep' = {
   name: 'storage-${namePrefix}-${environmentName}'
@@ -255,30 +255,11 @@ module storage 'modules/storage.bicep' = {
     skuName: storageSkuName
     tags: tags
     managedIdentityPrincipalId: identity.outputs.principalId
+    allowedSubnetId: network.outputs.containerAppsSubnetId
   }
 }
 
-// 3-2. Blob Storage 用 Private Endpoint（snet-pe に配置し VNet 内からのみ接続許可）
-//      @see https://learn.microsoft.com/ja-jp/azure/storage/common/storage-private-endpoints
-module storagePrivateEndpoint 'modules/private-endpoint.bicep' = {
-  name: 'pe-blob-${namePrefix}-${environmentName}'
-  scope: rg
-  params: {
-    location: location
-    name: 'pe-blob-${namePrefix}-${environmentName}'
-    subnetId: network.outputs.privateEndpointSubnetId
-    vnetId: network.outputs.vnetId
-    targetResourceId: storage.outputs.id
-    groupIds: [
-      'blob'
-    ]
-    // environment().suffixes.storage で 'core.windows.net' を動的取得（クラウド互換性のため）
-    privateDnsZoneName: 'privatelink.blob.${environment().suffixes.storage}'
-    tags: tags
-  }
-}
-
-// 3-3. Azure Container Registry（Docker イメージ置き場 + AcrPull 権限付与）
+// 3-2. Azure Container Registry（Docker イメージ置き場 + AcrPull 権限付与）
 //      @see infra/modules/acr.bicep
 module acr 'modules/acr.bicep' = {
   name: 'acr-${namePrefix}-${environmentName}'
@@ -485,7 +466,6 @@ module containerApps 'modules/container-apps.bicep' = {
   }
   // すべての Private Endpoint（名前解決含む）の準備が終わってから Container Apps を起動する
   dependsOn: [
-    storagePrivateEndpoint
     redisPrivateEndpoint
     keyVaultPrivateEndpoint
   ]

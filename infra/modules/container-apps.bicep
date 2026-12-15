@@ -255,7 +255,7 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
               name: 'REDIS_SCHEME'
               value: 'tls'
             }
-            // --- Azure Blob Storage 接続設定（Private Endpoint 経由） ---
+            // --- Azure Blob Storage 接続設定（VNet Service Endpoint 経由） ---
             {
               name: 'AZURE_STORAGE_NAME'
               value: storageAccountName

@@ -6,14 +6,13 @@
 //   Storage Account と、初期フォルダ（uploads コンテナ）を作成します。
 //
 // 【ポイント】
-//   ・インターネットからの直接アクセスを完全に禁止し、社内ネットワーク内からのみ接続できます
+//   ・インターネットからの直接アクセスを遮断し、VNet Service Endpoint（snet-aca）からのみ接続できます
 //   ・通信はすべて HTTPS（TLS 1.2 以上）を強制し、匿名公開もオフにしています
 //   ・Container Apps の Managed Identity へ読み書き権限も自動で付与します
 //
 // 【参考リンク（Microsoft 公式ドキュメント）】
-//   @see https://learn.microsoft.com/ja-jp/azure/storage/common/storage-private-endpoints
 //   @see https://learn.microsoft.com/ja-jp/azure/storage/common/storage-network-security-virtual-networks
-//   @see https://learn.microsoft.com/ja-jp/azure/private-link/private-endpoint-dns
+//   @see https://learn.microsoft.com/ja-jp/azure/virtual-network/virtual-network-service-endpoints-overview
 // =============================================================================
 
 @description('ストレージアカウントの配置先リージョン。')
@@ -42,6 +41,9 @@ param skuName string = 'Standard_ZRS'
 @description('Storage Blob Data Contributor ロールを付与するプリンシパル ID。')
 param managedIdentityPrincipalId string
 
+@description('Blob Storage への接続を許可する VNet サブネットのリソース ID（Service Endpoint 有効化済み）。')
+param allowedSubnetId string
+
 // Storage Account 名は「英小文字と数字のみ・3〜24 文字・Azure 全体でグローバル一意」の制約あり
 // ハイフン不可のため uniqueString(resourceGroup().id) を使って 24 文字以内に自動生成する
 var storageAccountName = take('st${toLower(namePrefix)}${uniqueString(resourceGroup().id)}', 24)
@@ -56,7 +58,7 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2025-01-01' = {
   name: storageAccountName
   location: location
   tags: tags
-  kind: 'StorageV2' // Private Endpoint 利用には StorageV2 が必須
+  kind: 'StorageV2'
   sku: {
     name: skuName
   }
@@ -64,10 +66,16 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2025-01-01' = {
     minimumTlsVersion: 'TLS1_2'      // TLS 1.0 / 1.1 を拒否
     allowBlobPublicAccess: false     // コンテナや Blob への匿名 URL 公開をアカウント単位で禁止
     supportsHttpsTrafficOnly: true   // HTTP を禁止し HTTPS 通信のみ強制
-    publicNetworkAccess: 'Disabled'  // パブリックエンドポイント経由の通信を完全遮断
+    publicNetworkAccess: 'Enabled'   // VNet Service Endpoint 規則を適用するため Enabled（defaultAction: 'Deny' で他を遮断）
     networkAcls: {
-      defaultAction: 'Deny'          // 明示許可のない通信はすべて拒否
+      defaultAction: 'Deny'          // 許可サブネット以外の通信はすべて拒否
       bypass: 'AzureServices'        // Azure 内部の信頼済みバックエンド（診断・バックアップ等）のみ例外許可
+      virtualNetworkRules: [
+        {
+          id: allowedSubnetId
+          action: 'Allow'
+        }
+      ]
     }
   }
 }
