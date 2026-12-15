@@ -162,6 +162,7 @@ fi
 
 KV_NAME="$(az keyvault list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 KV_URI="$(az keyvault list -g "$RG_NAME" --query '[0].properties.vaultUri' -o tsv 2>/dev/null || true)"
+ALERT_AG="$(az monitor action-group list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 
 # Determine effective SWA status from actual deployed resource (fallback to param)
 if [[ -n "$SWA_NAME" ]]; then
@@ -260,6 +261,7 @@ EOF
 | Key Vault | \`${KV_NAME:-<none>}\` | \`Standard (RBAC)\` | \`${KV_URI:-<pending>}\` |
 | Managed Identity | \`${ID_NAME:-<none>}\` | User-Assigned | Client ID: \`${ID_CLIENT_ID:-<none>}\` |
 | Log Analytics | \`${LOG_NAME:-<none>}\` | \`PerGB2018 / ${LOG_RETENTION:-?}日\` | アプリ＆AppGW ログ集約 |
+| Azure Monitor アラート | \`${ALERT_AG:-<disabled>}\` | Metric + Resource Health | 異常時のメール通知（Action Group） |
 | VNet / Private Endpoints | \`${VNET_NAME:-<none>}\` | \`${VNET_CIDR:-10.0.0.0/16}\` | PE: \`${PE_LIST:-<none>}\` |
 
 ## CI/CD 向け非機密変数一覧

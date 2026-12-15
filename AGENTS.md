@@ -5,7 +5,7 @@
 
 ## ディレクトリ構成
 - `infra/main.bicep`: サブスクリプションスコープのエントリーポイント（Resource Group 作成・モジュール呼び出し）
-- `infra/modules/`: リソースファミリー単位の Bicep モジュール（`identity.bicep`, `network.bicep`, `private-endpoint.bicep`, `log-analytics.bicep`, `key-vault.bicep`, `acr.bicep`, `storage.bicep`, `static-web-app.bicep`, `postgresql.bicep`, `redis.bicep`, `container-apps.bicep`, `db-backup-job.bicep`, `app-gateway.bicep`）
+- `infra/modules/`: リソースファミリー単位の Bicep モジュール（`identity.bicep`, `network.bicep`, `private-endpoint.bicep`, `log-analytics.bicep`, `key-vault.bicep`, `acr.bicep`, `storage.bicep`, `static-web-app.bicep`, `postgresql.bicep`, `redis.bicep`, `container-apps.bicep`, `db-backup-job.bicep`, `app-gateway.bicep`, `alerts.bicep`）
 - `infra/main.bicepparam`: 環境パラメータ定義（`dev` / `stg` / `prod`）
 - `scripts/`: 検証・What-If・デプロイ・削除用シェルスクリプト
 - `.vscode/` & `azure-setup.code-workspace`: VS Code ワークスペース設定と推奨拡張機能

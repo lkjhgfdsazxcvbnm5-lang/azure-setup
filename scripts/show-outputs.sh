@@ -29,6 +29,7 @@ ACA_NAME="$(az containerapp list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/
 DB_BACKUP_JOB="$(az containerapp job list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 AGW_IP="$(az network public-ip list -g "$RG_NAME" --query '[0].ipAddress' -o tsv 2>/dev/null || true)"
 SWA_HOST="$(az staticwebapp list -g "$RG_NAME" --query '[0].defaultHostname' -o tsv 2>/dev/null || true)"
+ALERT_AG="$(az monitor action-group list -g "$RG_NAME" --query '[0].name' -o tsv 2>/dev/null || true)"
 
 echo ""
 echo "=== Endpoints ==="
@@ -43,6 +44,7 @@ echo "DB Backup Job   : ${DB_BACKUP_JOB:-<disabled or none>}"
 if [[ -n "$DB_BACKUP_JOB" ]]; then
   echo "  -> Manual run : az containerapp job start -n ${DB_BACKUP_JOB} -g ${RG_NAME}"
 fi
+echo "Alert ActionGrp : ${ALERT_AG:-<disabled or none>}"
 
 if [[ -n "$ACR_NAME" ]]; then
   ACR_SERVER="$(az acr show -n "$ACR_NAME" -g "$RG_NAME" --query 'loginServer' -o tsv)"

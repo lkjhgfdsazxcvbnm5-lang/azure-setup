@@ -7,7 +7,7 @@
 //
 // 【ポイント】
 //   ・普段の設定変更（名前・プラン・SWA のオン／オフ等）は infra/main.bicepparam で行います
-//   ・このファイルが infra/modules/ 配下の 13 個の部品ファイルを順番に呼び出します
+//   ・このファイルが infra/modules/ 配下の 14 個の部品ファイルを順番に呼び出します
 //   ・全リソースを 1 つの Resource Group にまとめるため、削除も一括で行えます
 //
 // 【参考リンク（Microsoft 公式ドキュメント）】
@@ -190,6 +190,12 @@ param dbBackupCronExpression string = '0 18 * * *'
 @description('db-backups コンテナー内のバックアップを自動削除するまでの保持日数（日）。')
 @minValue(1)
 param dbBackupBlobRetentionDays int = 30
+
+// -----------------------------------------------------------------------------
+// 監視・アラートメール通知設定
+// -----------------------------------------------------------------------------
+@description('リソース異常時にアラートメールを送信するメールアドレス一覧（空配列ならアラートを作成しない）。')
+param alertEmails array = []
 
 // 全リソースへ共通で付与する管理用タグ（コスト集計・IaC 管理対象の識別に利用）
 var tags = {
@@ -542,6 +548,26 @@ module appGateway 'modules/app-gateway.bicep' = {
 }
 
 // =============================================================================
+// Step 7: 監視・アラート（Azure Monitor Action Group + Metric / Health Alerts）
+//   ※ alertEmails が空（[]）の場合は作成をスキップ
+// =============================================================================
+module alerts 'modules/alerts.bicep' = if (!empty(alertEmails)) {
+  name: 'alerts-${namePrefix}-${environmentName}'
+  scope: rg
+  params: {
+    namePrefix: namePrefix
+    environmentName: environmentName
+    tags: tags
+    alertEmails: alertEmails
+    appGatewayId: appGateway.outputs.id
+    containerAppId: containerApps.outputs.appId
+    dbBackupJobId: enableDbBackupJob ? dbBackupJob!.outputs.id : ''
+    postgresServerId: postgresql.outputs.id
+    redisId: redis.outputs.id
+  }
+}
+
+// =============================================================================
 // デプロイ後の出力値
 //   @note パスワードやアクセスキー等の機密情報は Bicep output へ出さず、
 //         デプロイ後に `bash scripts/show-outputs.sh` で安全に取得する
@@ -567,4 +593,5 @@ output redisSslPort int = redis.outputs.sslPort
 output containerAppName string = containerApps.outputs.appName
 output containerAppFqdn string = containerApps.outputs.fqdn
 output dbBackupJobName string = enableDbBackupJob ? dbBackupJob!.outputs.name : ''
+output alertActionGroupName string = !empty(alertEmails) ? alerts!.outputs.actionGroupName : ''
 output appGatewayPublicIp string = appGateway.outputs.publicIpAddress

@@ -53,6 +53,7 @@ az account set --subscription "<使用するサブスクリプションIDまた�
 | `enableDbBackupJob` | `true` | 毎日の DB バックアップ用 Container Apps Job を作成するかどうか |
 | `dbBackupCronExpression` | `'0 18 * * *'` | DB バックアップの実行スケジュール（UTC。`0 18 * * *` = 日本時間 03:00） |
 | `dbBackupBlobRetentionDays` | `30` | `db-backups` コンテナ内のダンプを自動削除するまでの保持日数 |
+| `alertEmails` | `[]`（空） | 異常検知メールを送信する宛先一覧（空ならアラートを作成しない） |
 | 各 `...SkuName` など | 本番向け設定 | PostgreSQL・Redis・App Gateway・Container Apps 等のプラン・スペック |
 
 ### ステップ 4：設計図にエラーがないかチェックする（Azure ログイン不要）
@@ -132,6 +133,7 @@ bash scripts/destroy.sh <prefix> <env>
 | **Key Vault** | DB・Redis・Storage のパスワードやキーを安全に保管する金庫 | `Standard` / RBAC / 90 日保護 | `modules/key-vault.bicep` |
 | **Managed Identity** | Container Apps がパスワードなしで ACR・Key Vault・Blob に接続するための ID | User-Assigned | `modules/identity.bicep` |
 | **Log Analytics** | アプリの標準出力ログや Application Gateway のアクセスログを集約 | `PerGB2018` / 31 日保持 | `modules/log-analytics.bicep` |
+| **Azure Monitor アラート** | 異常（停止・5xx・高負荷・DB バックアップ失敗・基盤障害）を検知してメール通知 | `alertEmails` 指定時のみ作成 | `modules/alerts.bicep` |
 
 ---
 
@@ -146,8 +148,9 @@ bash scripts/destroy.sh <prefix> <env>
 ├── infra/                       # Azure インフラの設計図（Bicep）
 │   ├── main.bicep               # 全体をまとめるメイン設計図
 │   ├── main.bicepparam          # ★ 普段編集する設定ファイル（名前・プラン・パス等）
-│   └── modules/                 # リソースごとの部品ファイル（13 モジュール）
+│   └── modules/                 # リソースごとの部品ファイル（14 モジュール）
 │       ├── acr.bicep
+│       ├── alerts.bicep
 │       ├── app-gateway.bicep
 │       ├── container-apps.bicep
 │       ├── db-backup-job.bicep
