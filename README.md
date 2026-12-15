@@ -10,23 +10,13 @@ Azure Portal で画面をポチポチ操作しなくても、設定ファイル�
 
 すべてのアクセスはまず入口の **Application Gateway** が受け取り、セキュリティチェック（WAF）を通したあと、URL のパスに応じて裏側のアプリへ振り分けます。データベースやストレージはすべて社内ネットワーク（VNet）の内側に閉じ込めてあり、インターネットから直接アクセスできない構成です。
 
-```text
-[ユーザー（ブラウザ）]
-   │
-   ▼
-[Application Gateway]  ← 唯一の公開入口（攻撃をブロックする WAF 付き）
-   │
-   ├── /*（トップページなど）  ──► Static Web Apps（Svelte の画面）※オフにもできます
-   │
-   └── /api/*, /app/* など    ──► Container Apps（Apache + PHP + Laravel）
-                                      ├── PostgreSQL（データベース）
-                                      ├── Redis（キャッシュ・セッション）
-                                      ├── Blob Storage（画像・ファイル／DB バックアップ保存）
-                                      ├── Container Apps Job（毎日の DB 定期ダンプ → Blob）
-                                      ├── Key Vault（パスワードの金庫）
-                                      ├── ACR（Docker イメージ置き場）
-                                      └── Log Analytics（ログの集約・確認）
-```
+### システム構成図
+
+![システム構成図](docs/images/system-architecture.jpg)
+
+### ネットワーク構成図
+
+![ネットワーク構成図](docs/images/network-topology.jpg)
 
 > **Static Web Apps を使わない場合**  
 > 設定ファイルで `enableStaticWebApp = false` にすると、Static Web Apps は作られず、すべてのアクセス（`/*`）が直接 **Container Apps（Laravel）** へ届きます。
@@ -149,6 +139,10 @@ bash scripts/destroy.sh <prefix> <env>
 
 ```text
 .
+├── docs/
+│   └── images/                  # README 掲載用の構成図画像
+│       ├── system-architecture.jpg
+│       └── network-topology.jpg
 ├── infra/                       # Azure インフラの設計図（Bicep）
 │   ├── main.bicep               # 全体をまとめるメイン設計図
 │   ├── main.bicepparam          # ★ 普段編集する設定ファイル（名前・プラン・パス等）
